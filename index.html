@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Agenda · Clínica San Antonio</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: #000; color: #f2f2f2; font-family: Roboto, "Segoe UI", Arial, sans-serif; font-size: 18px; }
+  button { font: inherit; color: inherit; border: 0; border-radius: 10px; background: #3a3a3a; padding: 12px 16px; cursor: pointer; }
+  button:active { filter: brightness(1.3); }
+  button.verde { background: #1f6f2a; }
+  button.rojo { background: #8a2020; }
+  button.ancho { width: 100%; margin-top: 10px; }
+  input, textarea { font: inherit; color: #fff; background: #222; border: 1px solid #555; border-radius: 10px; padding: 12px; width: 100%; }
+  input:focus, textarea:focus { outline: 2px solid #ff9f1a; border-color: transparent; }
+  .oculto { display: none !important; }
+
+  /* Entrada */
+  #login { max-width: 360px; margin: 18vh auto 0; padding: 24px; text-align: center; }
+  #login h1 { font-size: 24px; color: #ff9f1a; margin: 0 0 6px; }
+  #login p { color: #aaa; margin: 0 0 20px; }
+  #pin { text-align: center; font-size: 30px; letter-spacing: 10px; }
+
+  /* Barra superior */
+  header { position: sticky; top: 0; z-index: 5; background: #000; padding: 10px 12px 8px; border-bottom: 1px solid #333; }
+  .barra { display: flex; gap: 8px; align-items: center; }
+  #login input { text-align: center; }
+  .barra input[type=date] { flex: 1; min-width: 0; font-size: 18px; padding: 10px; }
+  .barra button { padding: 10px 14px; min-width: 52px; }
+  #titulo { font-weight: bold; margin-top: 8px; }
+  #resumen { color: #8f8; font-size: 15px; margin-top: 2px; }
+  #resumen.malo { color: #ff6b6b; }
+
+  main { padding: 6px 12px 110px; }
+  h2 { font-size: 16px; color: #ff9f1a; margin: 18px 0 6px; font-weight: normal; text-transform: uppercase; letter-spacing: 1px; }
+  .fila { display: flex; align-items: center; gap: 12px; background: #1c1c1c; border-radius: 10px; padding: 14px 14px; margin-bottom: 6px; min-height: 56px; }
+  .fila:active { background: #2c2c2c; }
+  .hora { width: 84px; flex: none; font-weight: bold; }
+  .quien { flex: 1; min-width: 0; }
+  .quien .obs { color: #999; font-size: 14px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .libre .quien { color: #7CFC00; }
+  .atendido .quien { color: #888; text-decoration: line-through; }
+  .fuera .hora { color: #ffa94d; }
+  .etiqueta { font-size: 12px; background: #555; border-radius: 6px; padding: 2px 6px; margin-left: 6px; vertical-align: middle; }
+  .etiqueta.nuevo { background: #a55d00; }
+  .vacio { color: #777; padding: 8px 4px; }
+
+  #btnAgendar { position: fixed; right: 16px; bottom: 16px; z-index: 6; padding: 16px 22px; border-radius: 30px; background: #1f6f2a; font-weight: bold; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
+
+  /* Ventana de abajo */
+  #fondo { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 10; }
+  #hoja { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; background: #141414; border-radius: 18px 18px 0 0; padding: 18px 16px 24px;
+          max-height: 88vh; overflow-y: auto; max-width: 720px; margin: 0 auto; border-top: 1px solid #333; }
+  #hoja h3 { margin: 0 0 4px; font-size: 20px; }
+  #hoja .sub { color: #aaa; margin-bottom: 12px; font-size: 15px; }
+  .opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin: 8px 0; }
+  .opciones button { padding: 14px 6px; }
+  .opciones button.ocupada { background: #2a2a2a; color: #888; }
+  .opciones button.elegida { background: #1f6f2a; outline: 2px solid #7CFC00; }
+  .pestanas { display: flex; gap: 8px; margin-bottom: 10px; }
+  .pestanas button { flex: 1; }
+  .pestanas button.activa { background: #a55d00; }
+  .resultados { margin-top: 8px; max-height: 34vh; overflow-y: auto; }
+  .resultados .fila { margin-bottom: 4px; padding: 10px 12px; }
+  .resultados .fila.elegida { outline: 2px solid #7CFC00; background: #1d2e1d; }
+  label.campo { display: block; color: #aaa; font-size: 14px; margin: 12px 0 4px; }
+  .check { display: flex; align-items: center; gap: 12px; background: #1c1c1c; border-radius: 10px; padding: 12px; margin-bottom: 6px; }
+  .check input { width: 26px; height: 26px; flex: none; }
+
+  #aviso { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 20; background: #333; color: #fff; padding: 12px 18px;
+           border-radius: 10px; max-width: 90vw; text-align: center; }
+  #aviso.error { background: #8a2020; }
+  .etiqueta.pend { background: #b8860b; color: #000; }
+  .pendiente .quien { color: #ffd166; }
+  #estadoRed { display: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #5a3d00; color: #ffd166; font-size: 15px; }
+  #estadoRed.visible { display: block; }
+  #estadoRed button { padding: 4px 10px; font-size: 14px; margin-left: 6px; }
+  .conflicto { background: #3a1c1c; border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; font-size: 15px; }
+  .conflicto b { color: #ff8a8a; }
+  #cargando { position: fixed; top: 0; left: 0; height: 3px; background: #ff9f1a; width: 100%; z-index: 30; }
+</style>
+</head>
+<body>
+
+<div id="cargando" class="oculto"></div>
+
+<!-- Conectar con Dropbox (una vez) -->
+<section id="login" class="oculto">
+  <h1>Agenda</h1>
+  <p>Clínica San Antonio</p>
+  <p id="motivoConexion" style="color:#ffd166"></p>
+  <input id="clave" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Clave de la app de Dropbox (App key)">
+  <button class="verde ancho" onclick="conectarDropbox()">Conectar con Dropbox</button>
+  <p style="font-size:14px;margin-top:16px">La clave está en dropbox.com/developers/apps, en la app de la clínica. Solo se hace una vez en esta tablet.</p>
+</section>
+
+<!-- Agenda -->
+<section id="app" class="oculto">
+  <header>
+    <div class="barra">
+      <button onclick="mover(-1)" aria-label="Día anterior">◄</button>
+      <input id="fecha" type="date" onchange="cargar(this.value)">
+      <button onclick="mover(1)" aria-label="Día siguiente">►</button>
+      <button onclick="cargar(hoyLocal())">Hoy</button>
+      <button onclick="sincronizar()" aria-label="Actualizar">⟳</button>
+    </div>
+    <div id="titulo"></div>
+    <div id="resumen"></div>
+    <div id="estadoRed"></div>
+    <div id="actualizado" style="color:#888;font-size:13px;margin-top:4px"></div>
+  </header>
+  <main>
+    <h2>Horario del día</h2>
+    <div id="lista"></div>
+    <h2 id="tituloSinHora">Sin hora</h2>
+    <div id="sinHora"></div>
+  </main>
+  <button id="btnAgendar" onclick="abrirAgendar(null)">+ Agendar</button>
+</section>
+
+<div id="fondo" class="oculto" onclick="cerrarHoja()"></div>
+<div id="hoja" class="oculto"></div>
+<div id="aviso" class="oculto"></div>
+
+<script>
+"use strict";
+/*
+  Agenda de la Clínica San Antonio en la tablet, por Dropbox.
+  - Funciona aunque la computadora del consultorio esté apagada, y también sin internet
+    (la página queda guardada en la tablet).
+  - Datos: agenda.json y pacientes.json, que escribe el programa MCS en la carpeta de la app de
+    Dropbox. Los cambios de la tablet se suben a cambios/ (un archivo por cambio); el programa los
+    aplica cuando la computadora está encendida y deja el resultado en resultados/.
+  - Hasta que la computadora los aplique, los cambios se ven en la tablet como "pendiente".
+*/
+var estado = { fecha: null, hoy: null, dia: null, enLinea: true };
+var snap = leerLS("dbxAgenda", null);          // agenda.json
+var pacientes = [];                            // pacientes.json (IndexedDB)
+var temporizador = null, sincronizando = false, ultimaPacientes = 0;
+
+/* ---------- Guardado en la tablet ---------- */
+function leerLS(k, def) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+function guardarLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { avisar("La memoria de la tablet está llena", true); } }
+function pendientes() { return leerLS("dbxPendientes", []); }
+function guardarPendientes(l) { guardarLS("dbxPendientes", l); }
+function conflictos() { return leerLS("dbxConflictos", []); }
+function nuevoOp() { return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10); }
+function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+function hoyLocal() { return iso(new Date()); }
+function sumarDias(fecha, n) { var p = fecha.split("-"); return iso(new Date(+p[0], +p[1] - 1, +p[2] + n)); }
+function fechaDe(f) { var p = f.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function tituloDe(f) {
+  var t = fechaDe(f).toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+// IndexedDB para la lista de pacientes (es grande para localStorage)
+function idb() {
+  return new Promise(function (ok, mal) {
+    var r = indexedDB.open("agendaDbx", 1);
+    r.onupgradeneeded = function () { r.result.createObjectStore("datos"); };
+    r.onsuccess = function () { ok(r.result); };
+    r.onerror = function () { mal(r.error); };
+  });
+}
+function idbLeer(k) {
+  return idb().then(function (db) { return new Promise(function (ok) {
+    var q = db.transaction("datos").objectStore("datos").get(k); q.onsuccess = function () { ok(q.result); }; q.onerror = function () { ok(null); };
+  }); }).catch(function () { return null; });
+}
+function idbGuardar(k, v) {
+  return idb().then(function (db) { return new Promise(function (ok) {
+    var t = db.transaction("datos", "readwrite"); t.objectStore("datos").put(v, k); t.oncomplete = function () { ok(); }; t.onerror = function () { ok(); };
+  }); }).catch(function () {});
+}
+
+/* ---------- Dropbox ---------- */
+function ErrorRed() { this.red = true; }
+function ErrorAcceso() { this.acceso = true; }
+var dbx = { clave: localStorage.getItem("dbxClave") || "", refresco: localStorage.getItem("dbxRefresco") || "", token: "", vence: 0 };
+function urlRegreso() { return location.origin + location.pathname; }
+
+function aBase64Url(bytes) {
+  var s = ""; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function conectarDropbox() {
+  var clave = document.getElementById("clave").value.trim();
+  if (!clave) { avisar("Escriba la clave de la app (App key)", true); return; }
+  var al = new Uint8Array(48); crypto.getRandomValues(al);
+  var verificador = aBase64Url(al);
+  localStorage.setItem("dbxClave", clave);
+  localStorage.setItem("dbxVerificador", verificador);
+  crypto.subtle.digest("SHA-256", new TextEncoder().encode(verificador)).then(function (h) {
+    location.href = "https://www.dropbox.com/oauth2/authorize?client_id=" + encodeURIComponent(clave) +
+      "&response_type=code&token_access_type=offline&code_challenge_method=S256&code_challenge=" + aBase64Url(new Uint8Array(h)) +
+      "&redirect_uri=" + encodeURIComponent(urlRegreso());
+  });
+}
+// Regreso de Dropbox con ?code=...
+function terminarConexion(code) {
+  var cuerpo = "code=" + encodeURIComponent(code) + "&grant_type=authorization_code&client_id=" + encodeURIComponent(localStorage.getItem("dbxClave")) +
+               "&code_verifier=" + encodeURIComponent(localStorage.getItem("dbxVerificador") || "") + "&redirect_uri=" + encodeURIComponent(urlRegreso());
+  return fetch("https://api.dropboxapi.com/oauth2/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: cuerpo })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      history.replaceState(null, "", urlRegreso());
+      if (!j.refresh_token) throw new Error(j.error_description || j.error || "Dropbox no dio acceso");
+      dbx.clave = localStorage.getItem("dbxClave"); dbx.refresco = j.refresh_token; dbx.token = j.access_token; dbx.vence = Date.now() + (j.expires_in || 14000) * 1000;
+      localStorage.setItem("dbxRefresco", dbx.refresco);
+      localStorage.removeItem("dbxVerificador");
+    });
+}
+function token() {
+  if (dbx.token && Date.now() < dbx.vence - 60000) return Promise.resolve(dbx.token);
+  if (!dbx.refresco) return Promise.reject(new ErrorAcceso());
+  return fetch("https://api.dropboxapi.com/oauth2/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(dbx.refresco) + "&client_id=" + encodeURIComponent(dbx.clave)
+  }).then(function (r) {
+    if (r.status === 400 || r.status === 401) throw new ErrorAcceso();
+    return r.json();
+  }, function () { throw new ErrorRed(); }).then(function (j) {
+    if (!j.access_token) throw new ErrorAcceso();
+    dbx.token = j.access_token; dbx.vence = Date.now() + (j.expires_in || 14000) * 1000;
+    return dbx.token;
+  });
+}
+function pedir(url, opciones) {
+  return token().then(function (t) {
+    opciones.headers = opciones.headers || {};
+    opciones.headers.Authorization = "Bearer " + t;
+    return fetch(url, opciones).catch(function () { throw new ErrorRed(); });
+  }).then(function (r) {
+    if (r.status === 401) { dbx.token = ""; throw new ErrorAcceso(); }
+    return r;
+  });
+}
+function rpc(ruta, args) {
+  return pedir("https://api.dropboxapi.com/2/" + ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) })
+    .then(function (r) {
+      if (r.status === 409) return r.json().then(function (j) { var e = new Error("dropbox"); e.dropbox = j; throw e; });
+      if (!r.ok) throw new Error("Dropbox respondió " + r.status);
+      return r.json();
+    });
+}
+function descargar(ruta) {
+  return pedir("https://content.dropboxapi.com/2/files/download", { method: "POST", headers: { "Dropbox-API-Arg": JSON.stringify({ path: ruta }) } })
+    .then(function (r) { if (!r.ok) throw new Error("No se pudo bajar " + ruta); return r.text(); });
+}
+function subir(ruta, texto) {
+  return pedir("https://content.dropboxapi.com/2/files/upload", {
+    method: "POST", body: texto,
+    headers: { "Content-Type": "application/octet-stream", "Dropbox-API-Arg": JSON.stringify({ path: ruta, mode: "overwrite", mute: true }) }
+  }).then(function (r) { if (!r.ok) throw new Error("No se pudo subir el cambio (" + r.status + ")"); });
+}
+function noExiste(e) { return e && e.dropbox && JSON.stringify(e.dropbox).indexOf("not_found") >= 0; }
+
+/* ---------- Sincronizar con Dropbox ---------- */
+function sincronizar() {
+  if (sincronizando || !dbx.refresco) return Promise.resolve();
+  sincronizando = true;
+  var hubo = false;
+  // 1) subir los cambios nuevos, en orden
+  var subirTodos = pendientes().filter(function (p) { return p.estado === "nuevo"; }).reduce(function (cadena, p) {
+    return cadena.then(function () {
+      return subir("/cambios/" + p.op + ".txt", formulario(p)).then(function () { marcar(p.op, { estado: "enviado" }); hubo = true; });
+    });
+  }, Promise.resolve());
+  return subirTodos
+    // 2) resultados que dejó la computadora para nuestros cambios
+    .then(function () {
+      return rpc("files/list_folder", { path: "/resultados" }).catch(function (e) { if (noExiste(e)) return { entries: [] }; throw e; });
+    })
+    .then(function (lista) {
+      var mios = {}; pendientes().forEach(function (p) { mios[p.op] = true; });
+      return lista.entries.filter(function (e) { return e[".tag"] === "file" && mios[e.name.replace(/\.json$/, "")]; }).reduce(function (cadena, e) {
+        return cadena.then(function () {
+          return descargar(e.path_lower).then(function (txt) {
+            var r = JSON.parse(txt), op = e.name.replace(/\.json$/, ""), p = pendientes().filter(function (x) { return x.op === op; })[0];
+            if (p) {
+              if (r.r && r.r.error) { quitarPendiente(op); agregarConflicto(p.desc, r.r.error, false); }
+              else { if (r.r && r.r.aviso) agregarConflicto(p.desc, r.r.aviso, true); marcar(op, { estado: "aplicado", aplicado: r.aplicado }); }
+              hubo = true;
+            }
+            return rpc("files/delete_v2", { path: e.path_lower }).catch(function () {});
+          });
+        });
+      }, Promise.resolve());
+    })
+    // 3) agenda.json (solo si cambió)
+    .then(function () {
+      return rpc("files/get_metadata", { path: "/agenda.json" }).then(function (m) {
+        if (m.rev === localStorage.getItem("dbxAgendaRev") && snap) return;
+        return descargar("/agenda.json").then(function (txt) {
+          snap = JSON.parse(txt); guardarLS("dbxAgenda", snap); localStorage.setItem("dbxAgendaRev", m.rev); hubo = true;
+        });
+      }).catch(function (e) { if (noExiste(e)) { if (!snap) avisar("Todavía no hay agenda en Dropbox: encienda la computadora del consultorio con el programa abierto", true); return; } throw e; });
+    })
+    // 4) pacientes.json (cada 10 minutos)
+    .then(function () {
+      if (Date.now() - ultimaPacientes < 600000 && pacientes.length) return;
+      return rpc("files/get_metadata", { path: "/pacientes.json" }).then(function (m) {
+        ultimaPacientes = Date.now();
+        if (m.rev === localStorage.getItem("dbxPacientesRev") && pacientes.length) return;
+        return descargar("/pacientes.json").then(function (txt) {
+          pacientes = JSON.parse(txt).lista; localStorage.setItem("dbxPacientesRev", m.rev);
+          return idbGuardar("pacientes", pacientes);
+        });
+      }).catch(function (e) { if (!noExiste(e)) throw e; });
+    })
+    .then(function () {
+      limpiarAplicados();
+      ponerEnLinea(true);
+    }, function (e) {
+      if (e instanceof ErrorRed) ponerEnLinea(false);
+      else if (e instanceof ErrorAcceso) { mostrarConexion("Dropbox pidió volver a conectar la tablet."); }
+      else avisar(e.message || String(e), true);
+    })
+    .then(function () {
+      sincronizando = false;
+      if (hubo && estado.fecha) pintarDia(estado.fecha);
+      pintarEstadoRed();
+    });
+}
+
+// Un cambio ya aplicado deja de mostrarse como pendiente cuando la agenda bajada ya lo incluye
+function limpiarAplicados() {
+  if (!snap) return;
+  guardarPendientes(pendientes().filter(function (p) { return !(p.estado === "aplicado" && snap.generado >= p.aplicado); }));
+}
+function marcar(op, cambios) {
+  guardarPendientes(pendientes().map(function (p) { if (p.op === op) for (var k in cambios) p[k] = cambios[k]; return p; }));
+}
+function quitarPendiente(op) { guardarPendientes(pendientes().filter(function (x) { return x.op !== op; })); }
+function formulario(p) {
+  var d = {}; for (var k in p.datos) d[k] = p.datos[k];
+  d.tipo = p.tipo; d.op = p.op; d.cuando = p.cuando;
+  var partes = []; for (var k2 in d) partes.push(encodeURIComponent(k2) + "=" + encodeURIComponent(d[k2] == null ? "" : d[k2]));
+  return partes.join("&");
+}
+
+function ponerEnLinea(si) { estado.enLinea = si; pintarEstadoRed(); }
+
+function pintarEstadoRed() {
+  var l = pendientes(), esperando = l.filter(function (p) { return p.estado !== "aplicado"; }).length, nuevos = l.filter(function (p) { return p.estado === "nuevo"; }).length;
+  var c = conflictos().length, html = "";
+  if (!estado.enLinea) html += "⚠ Sin internet. Puede seguir trabajando: los cambios se guardan en la tablet. ";
+  if (nuevos) html += nuevos + " cambio" + (nuevos === 1 ? "" : "s") + " por subir a Dropbox. ";
+  if (esperando - nuevos > 0) html += (esperando - nuevos) + " cambio" + (esperando - nuevos === 1 ? "" : "s") + " esperando que se encienda la computadora del consultorio. ";
+  if (c) html += '<button onclick="verConflictos()">Revisar (' + c + ')</button>';
+  else if (esperando) html += '<button onclick="verConflictos()">Ver</button>';
+  var r = document.getElementById("estadoRed");
+  r.innerHTML = html;
+  r.classList.toggle("visible", html !== "");
+  var a = document.getElementById("actualizado");
+  if (a) a.textContent = snap && snap.generado ? "Datos de la computadora del " + fechaHora(snap.generado) : "Sin datos todavía";
+}
+function fechaHora(s) {
+  var p = s.split("T"), f = fechaDe(p[0]), h = (p[1] || "").split(":");
+  var hh = +h[0], ap = hh < 12 ? "am" : "pm"; hh = hh % 12 || 12;
+  return f.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" }) + ", " + hh + ":" + h[1] + " " + ap;
+}
+
+function avisar(texto, esError) {
+  var a = document.getElementById("aviso");
+  a.textContent = texto;
+  a.className = esError ? "error" : "";
+  clearTimeout(a._t);
+  a._t = setTimeout(function () { a.className = "oculto"; }, esError ? 5000 : 2500);
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+}
+
+/* ---------- Conectar la tablet con Dropbox (una vez) ---------- */
+function mostrarConexion(motivo) {
+  dbx.refresco = ""; localStorage.removeItem("dbxRefresco");
+  document.getElementById("app").classList.add("oculto");
+  document.getElementById("login").classList.remove("oculto");
+  document.getElementById("clave").value = dbx.clave || "";
+  document.getElementById("motivoConexion").textContent = motivo || "";
+}
+
+/* ---------- La agenda que se ve = la de la computadora + los cambios pendientes de esta tablet ---------- */
+function agendaVista() {
+  var lista = (snap ? snap.agenda : []).map(function (a) {
+    return { id: a.id, f: a.f, nombre: a.nombre, reg: a.reg, obs: a.obs || "", atendido: !!a.at, h: a.h || "" };
+  });
+  var buscar = function (id) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i]; return null; };
+  pendientes().forEach(function (p) {
+    var d = p.datos;
+    if (p.estado === "aplicado" && snap && snap.generado >= p.aplicado) return;
+    if (p.tipo === "agendar") {
+      if (p.estado === "aplicado") return;     // ya está en la agenda de la computadora con su número
+      lista.push({ id: p.tempId, f: d.fecha, nombre: p.nombre, reg: +d.reg, obs: d.obs || "", atendido: false, h: d.hora || "", pendiente: true });
+      (d.borrar ? String(d.borrar).split(",") : []).forEach(function (s) { var c = buscar(+s); if (c) lista.splice(lista.indexOf(c), 1); });
+      return;
+    }
+    var c = buscar(+d.id);
+    if (!c) return;
+    if (p.tipo === "hora") { c.h = d.hora || ""; c.pendiente = true; }
+    else if (p.tipo === "borrar") lista.splice(lista.indexOf(c), 1);
+    else if (p.tipo === "vincular") { c.reg = +d.reg; c.nombre = p.nombre; c.pendiente = true; }
+    else if (p.tipo === "moverCita") { c.f = d.nueva; c.h = d.hora || ""; c.pendiente = true; }
+  });
+  return lista;
+}
+
+function construirDia(fecha) {
+  var dow = fechaDe(fecha).getDay();
+  var sem = snap ? snap.dias[dow] : { horario: "", slots: [] };
+  var motivo = null;
+  if (fecha < hoyLocal()) motivo = "Este día ya pasó";
+  else if (snap && snap.cerrados[fecha]) motivo = "Este día " + snap.cerrados[fecha];
+  else if (!sem.slots.length) motivo = "Este día no tiene horario de citas";
+  var citas = agendaVista().filter(function (c) { return c.f === fecha; });
+  var slots = sem.slots.map(function (s) { return { h: s.h, t: s.t, citas: citas.filter(function (c) { return c.h === s.h; }) }; });
+  var conHora = {}; sem.slots.forEach(function (s) { conHora[s.h] = s.t; });
+  citas.forEach(function (c) { c.t = c.h ? (conHora[c.h] || hora12(c.h)) : ""; });
+  return { fecha: fecha, hoy: hoyLocal(), titulo: tituloDe(fecha), motivo: motivo, horario: sem.horario, slots: slots,
+           fuera: citas.filter(function (c) { return c.h && !conHora[c.h]; }), sinHora: citas.filter(function (c) { return !c.h; }) };
+}
+function hora12(h) { var p = h.split(":"), hh = +p[0]; return (hh % 12 || 12) + ":" + p[1] + " " + (hh < 12 ? "am" : "pm"); }
+
+function diaDisponible(f) { var d = construirDia(f); return !d.motivo; }
+
+/* ---------- Día ---------- */
+function pintarDia(fecha) {
+  estado.fecha = fecha || estado.fecha || hoyLocal();
+  if (estado.fecha < hoyLocal()) estado.fecha = hoyLocal();
+  estado.hoy = hoyLocal();
+  estado.dia = construirDia(estado.fecha);
+  estado.vista = estado.dia;
+  document.getElementById("fecha").value = estado.fecha;
+  document.getElementById("fecha").min = estado.hoy;
+  pintar();
+}
+function cargar(fecha) { pintarDia(fecha); }
+
+function mover(paso) {
+  var f = estado.fecha;
+  for (var i = 0; i < 90; i++) {
+    f = sumarDias(f, paso < 0 ? -1 : 1);
+    if (f < hoyLocal()) { avisar("No hay días anteriores disponibles"); return; }
+    if (diaDisponible(f)) { pintarDia(f); return; }
+  }
+  avisar("No hay más días disponibles");
+}
+
+function pintar() {
+  var d = estado.dia, libres = 0, total = 0, html = "";
+  document.getElementById("titulo").textContent = d.titulo;
+  d.slots.forEach(function (s, i) {
+    if (s.citas.length === 0) {
+      libres++;
+      html += '<div class="fila libre" onclick="tocarLibre(' + i + ')"><div class="hora">' + esc(s.t) + '</div><div class="quien">Libre</div></div>';
+    } else s.citas.forEach(function (c) { total++; html += filaCita(s.t, c, ""); });
+  });
+  d.fuera.forEach(function (c) { total++; html += filaCita(c.t + " *", c, "fuera"); });
+  if (!html) html = '<div class="vacio">' + (snap ? "Este día no tiene horario de citas." : "Todavía no hay datos de la agenda.") + '</div>';
+  document.getElementById("lista").innerHTML = html;
+  var sh = "";
+  d.sinHora.forEach(function (c) { total++; sh += filaCita("—", c, ""); });
+  document.getElementById("sinHora").innerHTML = sh || '<div class="vacio">Todos tienen hora.</div>';
+  document.getElementById("tituloSinHora").textContent = "Sin hora (" + d.sinHora.length + ")";
+  var r = document.getElementById("resumen");
+  if (d.motivo) { r.textContent = d.motivo; r.className = "malo"; }
+  else {
+    r.textContent = d.horario + "  ·  " + libres + " libre" + (libres === 1 ? "" : "s") + "  ·  " + total + " paciente" + (total === 1 ? "" : "s");
+    r.className = libres === 0 && d.slots.length ? "malo" : "";
+  }
+  pintarEstadoRed();
+}
+function filaCita(hora, c, clase) {
+  var etiqueta = c.reg > 0 ? '<span class="etiqueta">#' + c.reg + '</span>' : '<span class="etiqueta nuevo">nuevo</span>';
+  if (c.pendiente) etiqueta += '<span class="etiqueta pend">pendiente</span>';
+  return '<div class="fila ' + clase + (c.atendido ? " atendido" : "") + (c.pendiente ? " pendiente" : "") + '" onclick="tocarCita(' + c.id + ')">' +
+         '<div class="hora">' + esc(hora) + '</div><div class="quien">' + esc(c.nombre) + etiqueta +
+         (c.obs ? '<div class="obs">' + esc(c.obs) + '</div>' : "") + '</div></div>';
+}
+function buscarCita(id) {
+  var d = estado.vista, todas = [];
+  d.slots.forEach(function (s) { todas = todas.concat(s.citas); });
+  todas = todas.concat(d.fuera, d.sinHora);
+  for (var i = 0; i < todas.length; i++) if (todas[i].id === id) return todas[i];
+  return null;
+}
+
+/* ---------- Cambios: quedan en la tablet y se suben a Dropbox ---------- */
+// tipo: agendar | hora | borrar | vincular | moverCita
+function cambio(tipo, datos, nombre, descripcion) {
+  datos.fecha = datos.fecha || estado.fecha;
+  var l = pendientes(), irA = datos.nueva || estado.fecha;
+  if (datos.id && +datos.id < 0) {
+    // Cita creada en la tablet: si su "agendar" todavía no se subió, se corrige ese mismo cambio
+    var i; for (i = 0; i < l.length; i++) if (l[i].tempId === +datos.id) break;
+    if (i < l.length && l[i].estado === "nuevo") {
+      if (tipo === "borrar") l.splice(i, 1);
+      else if (tipo === "hora") l[i].datos.hora = datos.hora;
+      else if (tipo === "vincular") { l[i].datos.reg = datos.reg; l[i].nombre = nombre; }
+      else if (tipo === "moverCita") { l[i].datos.fecha = datos.nueva; l[i].datos.hora = datos.hora; }
+      guardarPendientes(l); cerrarHoja(); pintarDia(irA); avisar(descripcion);
+      return;
+    }
+    if (i < l.length) datos.idRef = l[i].op;        // ya se subió: la computadora la busca por ese cambio
+  }
+  var p = { op: nuevoOp(), tipo: tipo, datos: datos, nombre: nombre, desc: descripcion, estado: "nuevo",
+            cuando: new Date().toISOString(), hecho: new Date().toLocaleString("es") };
+  if (tipo === "agendar") p.tempId = -Date.now();
+  l.push(p); guardarPendientes(l);
+  cerrarHoja(); pintarDia(irA);
+  avisar(descripcion + (estado.enLinea ? "" : " (se subirá cuando haya internet)"));
+  sincronizar();
+}
+
+function agregarConflicto(desc, texto, soloAviso) {
+  var l = conflictos();
+  l.push({ desc: desc, texto: texto, aviso: soloAviso, cuando: new Date().toLocaleString("es") });
+  guardarLS("dbxConflictos", l);
+}
+function verConflictos() {
+  var html = '<h3>Para revisar</h3><div class="sub">Cambios que la computadora no pudo guardar, o que quedaron a la misma hora que otro paciente.</div>';
+  conflictos().forEach(function (c) {
+    html += '<div class="conflicto"><b>' + (c.aviso ? "Revisar" : "No se guardó") + ':</b> ' + esc(c.desc) + '<br>' + esc(c.texto) + '<br><small>' + esc(c.cuando) + '</small></div>';
+  });
+  var p = pendientes().filter(function (x) { return x.estado !== "aplicado"; });
+  if (p.length) {
+    html += '<label class="campo">Esperando a la computadora:</label>';
+    p.forEach(function (x) { html += '<div class="conflicto" style="background:#3a3000">' + esc(x.desc) + '<br><small>' + esc(x.hecho) + (x.estado === "nuevo" ? " · sin subir" : " · en Dropbox") + '</small></div>'; });
+  }
+  html += '<button class="ancho" onclick="borrarConflictos()">Ya los revisé (borrar esta lista)</button><button class="ancho" onclick="cerrarHoja()">Cerrar</button>';
+  abrirHoja(html);
+}
+function borrarConflictos() { guardarLS("dbxConflictos", []); cerrarHoja(); pintarEstadoRed(); }
+function verPendientes() { verConflictos(); }
+
+/* ---------- Ventana de abajo ---------- */
+function abrirHoja(html) {
+  var h = document.getElementById("hoja");
+  h.innerHTML = html; h.classList.remove("oculto");
+  document.getElementById("fondo").classList.remove("oculto");
+}
+function cerrarHoja() {
+  document.getElementById("hoja").classList.add("oculto");
+  document.getElementById("fondo").classList.add("oculto");
+}
+function botonesHoras(accion, horaActual) {
+  var html = '<div class="opciones">';
+  estado.vista.slots.forEach(function (s) {
+    var ocupada = s.citas.length > 0;
+    html += '<button class="' + (ocupada ? "ocupada" : "") + (s.h === horaActual ? " elegida" : "") + '" onclick="' + accion + '(\'' + s.h + '\')">' +
+            esc(s.t) + (ocupada ? "<br><small>ocupada</small>" : "") + '</button>';
+  });
+  return html + '</div>';
+}
+function ocupanteDe(h, excluirId) {
+  for (var i = 0; i < estado.vista.slots.length; i++) {
+    var s = estado.vista.slots[i];
+    if (s.h === h) {
+      var otros = s.citas.filter(function (c) { return c.id !== excluirId; });
+      if (otros.length) return otros.map(function (c) { return c.nombre; }).join(", ");
+    }
+  }
+  return null;
+}
+function textoHora(h) {
+  for (var i = 0; i < estado.vista.slots.length; i++) if (estado.vista.slots[i].h === h) return estado.vista.slots[i].t;
+  return h ? hora12(h) : "";
+}
+
+/* Hora libre tocada */
+function tocarLibre(i) {
+  var s = estado.vista.slots[i], html = '<h3>' + esc(s.t) + ' — Libre</h3><div class="sub">' + esc(estado.vista.titulo) + '</div>';
+  if (estado.vista.sinHora.length) {
+    html += '<label class="campo">Poner a esta hora a un paciente sin hora:</label>';
+    estado.vista.sinHora.forEach(function (c) { html += '<button class="ancho" onclick="ponerHora(' + c.id + ',\'' + s.h + '\')">' + esc(c.nombre) + '</button>'; });
+  }
+  html += '<button class="verde ancho" onclick="abrirAgendar(\'' + s.h + '\')">+ Agendar un paciente a esta hora</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>';
+  abrirHoja(html);
+}
+
+/* Cita tocada */
+var citaActual = null;
+function datosPaciente(reg) { for (var i = 0; i < pacientes.length; i++) if (pacientes[i][0] === reg) return pacientes[i]; return null; }
+function tocarCita(id) {
+  var c = buscarCita(id); if (!c) return;
+  citaActual = c;
+  var p = c.reg > 0 ? datosPaciente(c.reg) : null, extra = [];
+  if (p) { if (p[2]) extra.push(p[2]); if (p[3]) extra.push("Tel: " + p[3]); if (p[4]) extra.push(p[4]); if (p[5]) extra.push("Dx: " + p[5]); if (p[6]) extra.push("Deuda: $" + p[6]); }
+  var html = '<h3>' + esc(c.nombre) + '</h3><div class="sub">' + (c.reg > 0 ? "Expediente #" + c.reg : "Paciente nuevo, sin expediente") +
+             (c.t ? " · " + esc(c.t) : " · sin hora") + (c.atendido ? " · ya atendido" : "") + (c.pendiente ? " · pendiente" : "") +
+             (extra.length ? "<br>" + esc(extra.join(" · ")) : "") + (c.obs ? "<br>" + esc(c.obs) : "") + '</div>';
+  html += '<label class="campo">Cambiar a la hora:</label>' + botonesHoras("cambiarA", c.h);
+  if (c.h) html += '<button class="ancho" onclick="cambiarA(\'\')">Quitar la hora (dejar sin hora)</button>';
+  if (!c.atendido) html += '<button class="ancho" onclick="abrirMoverDia()">Cambiar a otro día…</button>';
+  if (c.reg <= 0) html += '<button class="ancho" onclick="abrirVincular()">Vincular con su expediente</button>';
+  html += '<button class="rojo ancho" onclick="borrarCita()">Borrar de la agenda</button><button class="ancho" onclick="cerrarHoja()">Cerrar</button>';
+  abrirHoja(html);
+}
+function cambiarA(h) { if (citaActual) ponerHora(citaActual.id, h); }
+function ponerHora(id, h) {
+  var c = buscarCita(id), otro = h ? ocupanteDe(h, id) : null;
+  if (otro && !confirm("A las " + textoHora(h) + " ya está " + otro + ".\n¿Poner también a " + c.nombre + "?")) return;
+  var desc = h ? c.nombre + " → " + textoHora(h) + " (" + estado.vista.titulo + ")" : c.nombre + " quedó sin hora (" + estado.vista.titulo + ")";
+  cambio("hora", { id: id, hora: h }, c.nombre, desc);
+}
+function borrarCita() {
+  var c = citaActual;
+  if (!c || !confirm("¿Quitar de la agenda a " + c.nombre + (c.t ? " (" + c.t + ")" : "") + "?" + (c.atendido ? "\n\nOjo: ya fue atendido." : ""))) return;
+  cambio("borrar", { id: c.id }, c.nombre, "Borrar a " + c.nombre + " del " + estado.vista.titulo);
+}
+
+/* ---------- Cambiar a otro día ---------- */
+var mv = { dia: null, hora: "" };
+function abrirMoverDia() {
+  var c = citaActual; if (!c) return;
+  if (c.atendido) { avisar(c.nombre + " ya fue atendido; no se puede mover la cita", true); return; }
+  mv.hora = c.h || "";
+  abrirHoja('<h3>Cambiar de día</h3><div class="sub">' + esc(c.nombre) + ' · ahora: ' + esc(estado.vista.titulo) + (c.t ? " " + esc(c.t) : " sin hora") + '</div>' +
+    '<label class="campo">Nuevo día:</label><input id="mvFecha" type="date" min="' + hoyLocal() + '" value="' + estado.fecha + '" onchange="cargarDiaMover(this.value)">' +
+    '<div id="mvInfo" class="sub" style="margin-top:8px"></div><label class="campo">Hora:</label><div id="mvHoras"></div>' +
+    '<button class="verde ancho" onclick="confirmarMover()">Cambiar la cita</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>');
+  cargarDiaMover(estado.fecha);
+}
+function cargarDiaMover(f) {
+  if (!f) return;
+  var d = construirDia(f); mv.dia = d;
+  document.getElementById("mvInfo").innerHTML = esc(d.titulo) + (d.motivo ? '<br><b style="color:#ff6b6b">' + esc(d.motivo) + '</b>' : '<br>' + esc(d.horario));
+  pintarHorasMover();
+}
+function pintarHorasMover() {
+  var d = mv.dia, c = citaActual, html = "";
+  if (!d.motivo) {
+    html = '<div class="opciones">';
+    d.slots.forEach(function (s) {
+      var otros = s.citas.filter(function (x) { return x.id !== c.id; });
+      html += '<button class="' + (otros.length ? "ocupada" : "") + (s.h === mv.hora ? " elegida" : "") + '" onclick="elegirHoraMover(\'' + s.h + '\')">' +
+              esc(s.t) + (otros.length ? "<br><small>ocupada</small>" : "") + '</button>';
+    });
+    html += '</div><button class="' + (mv.hora === "" ? "elegida" : "") + '" style="width:100%" onclick="elegirHoraMover(\'\')">Sin hora (sobrecupo)</button>';
+  }
+  document.getElementById("mvHoras").innerHTML = html;
+}
+function elegirHoraMover(h) { mv.hora = h; pintarHorasMover(); }
+function confirmarMover() {
+  var c = citaActual, d = mv.dia;
+  if (!c || !d) return;
+  if (d.motivo) { avisar(d.motivo, true); return; }
+  if (d.fecha === estado.fecha) { ponerHora(c.id, mv.hora); return; }
+  if (c.reg > 0 && agendaVista().some(function (x) { return x.reg === c.reg && x.f === d.fecha && x.id !== c.id; })) { avisar(c.nombre + " ya tiene cita ese día", true); return; }
+  var tHora = "", ocupa = null;
+  d.slots.forEach(function (s) {
+    if (s.h !== mv.hora) return;
+    tHora = s.t;
+    var o = s.citas.filter(function (x) { return x.id !== c.id; });
+    if (o.length) ocupa = o.map(function (x) { return x.nombre; }).join(", ");
+  });
+  if (ocupa && !confirm("A las " + tHora + " ya está " + ocupa + ".\n¿Poner también a " + c.nombre + "?")) return;
+  var desde = estado.vista.titulo + (c.t ? " (" + c.t + ")" : " (sin hora)"), hasta = d.titulo + (mv.hora ? " a las " + tHora : " sin hora");
+  if (!confirm("¿Pasar la cita de " + c.nombre + "\ndel " + desde + "\nal " + hasta + "?")) return;
+  cambio("moverCita", { id: c.id, fecha: estado.fecha, nueva: d.fecha, hora: mv.hora }, c.nombre, "Pasar a " + c.nombre + " del " + desde + " al " + hasta);
+}
+
+/* ---------- Buscar pacientes (lista guardada en la tablet) ---------- */
+var busqueda = { t: null, elegido: null, lista: [] };
+function cajaBusqueda(alElegir) {
+  busqueda.elegido = null; busqueda.lista = []; busqueda.alElegir = alElegir;
+  return '<input id="q" type="search" placeholder="Nombre o # de registro" autocomplete="off" oninput="buscarProgramado()">' + '<div id="resultados" class="resultados"></div>';
+}
+function sinAcentos(s) { s = String(s || "").toLowerCase(); return s.normalize ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s; }
+function buscarProgramado() {
+  clearTimeout(busqueda.t);
+  busqueda.t = setTimeout(function () {
+    var q = document.getElementById("q").value.trim();
+    if (q.length < 2 && !/^\d+$/.test(q)) { document.getElementById("resultados").innerHTML = ""; return; }
+    if (!pacientes.length) { document.getElementById("resultados").innerHTML = '<div class="vacio">Todavía no se ha bajado la lista de pacientes.</div>'; return; }
+    var res = [], palabras = sinAcentos(q).split(/\s+/).filter(Boolean);
+    for (var i = 0; i < pacientes.length && res.length < 30; i++) {
+      var p = pacientes[i];
+      if (/^\d+$/.test(q) ? String(p[0]) === q : palabras.every(function (w) { return sinAcentos(p[1]).indexOf(w) >= 0; }))
+        res.push({ reg: p[0], nombre: p[1], edad: p[2], tel: p[3], cuidad: p[4] });
+    }
+    busqueda.lista = res;
+    document.getElementById("resultados").innerHTML = res.map(function (p, i) {
+      return '<div class="fila" onclick="elegirPaciente(' + i + ')"><div class="quien">' + esc(p.nombre) + '<span class="etiqueta">#' + p.reg + '</span><div class="obs">' +
+             esc([p.edad, p.cuidad].filter(Boolean).join(" · ")) + '</div></div></div>';
+    }).join("") || '<div class="vacio">No se encontró. Pruebe con otra parte del nombre.</div>';
+    if (res.length === 1) elegirPaciente(0);
+  }, 250);
+}
+function elegirPaciente(i) {
+  busqueda.elegido = busqueda.lista[i];
+  var filas = document.querySelectorAll("#resultados .fila");
+  for (var k = 0; k < filas.length; k++) filas[k].classList.toggle("elegida", k === i);
+  if (busqueda.alElegir) busqueda.alElegir(busqueda.elegido);
+}
+
+/* ---------- Vincular expediente ---------- */
+function abrirVincular() {
+  var c = citaActual;
+  abrirHoja('<h3>Vincular expediente</h3><div class="sub">Cita de "' + esc(c.nombre) + '". Busque su expediente:</div>' + cajaBusqueda(null) +
+            '<button class="verde ancho" onclick="vincular()">Vincular</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>');
+  document.getElementById("q").value = c.nombre;
+  buscarProgramado();
+}
+function vincular() {
+  var p = busqueda.elegido, c = citaActual;
+  if (!p) { avisar("Toque el expediente correcto en la lista", true); return; }
+  if (agendaVista().some(function (x) { return x.reg === p.reg && x.f === estado.fecha && x.id !== c.id; })) { avisar(p.nombre + " ya tiene otra cita ese día", true); return; }
+  if (!confirm("¿La cita de \"" + c.nombre + "\" es de:\n" + p.nombre + " (#" + p.reg + ")?")) return;
+  cambio("vincular", { id: c.id, reg: p.reg }, p.nombre, "Vincular \"" + c.nombre + "\" con #" + p.reg + " " + p.nombre);
+}
+
+/* ---------- Agendar ---------- */
+var ag = { modo: "exp", hora: "" };
+function abrirAgendar(hora) {
+  if (estado.vista.motivo) { avisar(estado.vista.motivo, true); return; }
+  ag.hora = hora || "";
+  abrirHoja('<h3>Agendar paciente</h3><div class="sub">' + esc(estado.vista.titulo) + '</div>' +
+    '<div class="pestanas"><button id="tabExp" onclick="modoAgendar(\'exp\')">Con expediente</button><button id="tabNuevo" onclick="modoAgendar(\'nuevo\')">Nuevo (sin expediente)</button></div>' +
+    '<div id="zonaExp">' + cajaBusqueda(function (p) { if (p.tel && !document.getElementById("tel").value) document.getElementById("tel").value = p.tel; }) + '</div>' +
+    '<div id="zonaNuevo" class="oculto"><input id="nombreNuevo" placeholder="Nombre completo del paciente nuevo" autocomplete="off"></div>' +
+    '<label class="campo">Hora:</label><div id="horasAg"></div>' +
+    '<label class="campo">Teléfono:</label><input id="tel" type="tel" inputmode="tel" autocomplete="off">' +
+    '<label class="campo">Observaciones:</label><input id="obs" autocomplete="off">' +
+    '<button class="verde ancho" onclick="agendar()">Agendar</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>');
+  modoAgendar("exp"); pintarHorasAg();
+}
+function modoAgendar(m) {
+  ag.modo = m;
+  document.getElementById("tabExp").classList.toggle("activa", m === "exp");
+  document.getElementById("tabNuevo").classList.toggle("activa", m === "nuevo");
+  document.getElementById("zonaExp").classList.toggle("oculto", m !== "exp");
+  document.getElementById("zonaNuevo").classList.toggle("oculto", m !== "nuevo");
+}
+function pintarHorasAg() {
+  document.getElementById("horasAg").innerHTML = botonesHoras("elegirHoraAg", ag.hora) +
+    '<button class="' + (ag.hora === "" ? "elegida" : "") + '" style="width:100%" onclick="elegirHoraAg(\'\')">Sin hora (sobrecupo)</button>';
+}
+function elegirHoraAg(h) { ag.hora = h; pintarHorasAg(); }
+function agendar() {
+  var reg = 0, nombre;
+  if (ag.modo === "exp") {
+    if (!busqueda.elegido) { avisar("Busque y toque al paciente en la lista", true); return; }
+    reg = busqueda.elegido.reg; nombre = busqueda.elegido.nombre;
+  } else {
+    nombre = document.getElementById("nombreNuevo").value.trim();
+    if (nombre.length < 3) { avisar("Escriba el nombre del paciente nuevo", true); return; }
+  }
+  var vista = agendaVista(), fecha = estado.fecha;
+  if (reg > 0 && vista.some(function (x) { return x.reg === reg && x.f === fecha; })) { avisar(nombre + " ya está agendado este día", true); return; }
+  var otro = ag.hora ? ocupanteDe(ag.hora, 0) : null;
+  if (otro && !confirm("A las " + textoHora(ag.hora) + " ya está " + otro + ".\n¿Citar también a esa hora?")) return;
+  if (!ag.hora && !confirm("¿Agendar sin hora (sobrecupo)?")) return;
+  var datos = { fecha: fecha, reg: reg, nombre: nombre, hora: ag.hora, tel: document.getElementById("tel").value, obs: document.getElementById("obs").value, borrar: "" };
+  var desc = "Agendar a " + nombre + " el " + estado.vista.titulo + (ag.hora ? " a las " + textoHora(ag.hora) : " sin hora");
+  // Citas en los próximos 30 días (de mañana en adelante)
+  var desde = sumarDias(hoyLocal(), 1), hasta = sumarDias(hoyLocal(), 30);
+  var proximas = reg > 0 ? vista.filter(function (x) { return x.reg === reg && x.id > 0 && x.f >= desde && x.f <= hasta && x.f !== fecha; }) : [];
+  if (proximas.length) { revisarProximas(datos, nombre, proximas, desc); return; }
+  if (confirm("¿" + desc + "?")) cambio("agendar", datos, nombre, desc);
+}
+function revisarProximas(datos, nombre, proximas, desc) {
+  var html = '<h3>' + esc(nombre) + ' ya tiene cita</h3><div class="sub">Marque las citas que quiere BORRAR. Las que no marque se quedan.</div>';
+  proximas.forEach(function (p) { html += '<label class="check"><input type="checkbox" value="' + p.id + '">' + esc(tituloDe(p.f) + (p.h ? " a las " + hora12(p.h) : " (sin hora)")) + '</label>'; });
+  html += '<div class="sub" style="margin-top:12px">Nueva cita: ' + esc(estado.vista.titulo) + (datos.hora ? " a las " + esc(textoHora(datos.hora)) : " sin hora") + '</div>' +
+          '<button class="verde ancho" id="btnConfirmar">Agendar</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>';
+  abrirHoja(html);
+  document.getElementById("btnConfirmar").onclick = function () {
+    var ids = [], cajas = document.querySelectorAll("#hoja input[type=checkbox]");
+    for (var i = 0; i < cajas.length; i++) if (cajas[i].checked) ids.push(cajas[i].value);
+    datos.borrar = ids.join(",");
+    cambio("agendar", datos, nombre, desc);
+  };
+}
+
+/* ---------- Arranque ---------- */
+function iniciar() {
+  document.getElementById("login").classList.add("oculto");
+  document.getElementById("app").classList.remove("oculto");
+  idbLeer("pacientes").then(function (l) { if (l && !pacientes.length) pacientes = l; });
+  pintarDia(estado.fecha);
+  sincronizar();
+  clearInterval(temporizador);
+  temporizador = setInterval(function () { if (!document.hidden && document.getElementById("hoja").classList.contains("oculto")) sincronizar(); }, 30000);
+}
+window.addEventListener("online", function () { sincronizar(); });
+document.addEventListener("visibilitychange", function () { if (!document.hidden && dbx.refresco) sincronizar(); });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.get("code")) {
+    terminarConexion(q.get("code")).then(iniciar, function (e) { mostrarConexion("No se pudo conectar: " + (e.message || e)); });
+  } else if (q.get("error")) {
+    history.replaceState(null, "", urlRegreso());
+    mostrarConexion("Dropbox no dio permiso (" + q.get("error") + ").");
+  } else if (dbx.refresco) iniciar();
+  else mostrarConexion("");
+})();
+</script>
+</body>
+</html>

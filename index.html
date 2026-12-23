@@ -81,6 +81,9 @@
   #estadoRed { display: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #5a3d00; color: #ffd166; font-size: 15px; }
   #estadoRed.visible { display: block; }
   #estadoRed button { padding: 4px 10px; font-size: 14px; margin-left: 6px; }
+  .notas { color: #ffd166; background: #2b2410; border-radius: 8px; padding: 6px 8px; margin-top: 6px; font-size: 15px; white-space: pre-wrap; }
+  .fila button { padding: 8px 10px; margin-left: 4px; font-size: 15px; }
+  textarea { font: inherit; color: #fff; background: #222; border: 1px solid #555; border-radius: 10px; padding: 12px; width: 100%; }
   .conflicto { background: #3a1c1c; border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; font-size: 15px; }
   .conflicto b { color: #ff8a8a; }
   #cargando { position: fixed; top: 0; left: 0; height: 3px; background: #ff9f1a; width: 100%; z-index: 30; }
@@ -109,6 +112,7 @@
       <button onclick="mover(1)" aria-label="Día siguiente">►</button>
       <button onclick="cargar(hoyLocal())">Hoy</button>
       <button onclick="sincronizar()" aria-label="Actualizar">⟳</button>
+      <button onclick="abrirDirectorio()" aria-label="Directorio">📞</button>
     </div>
     <div id="titulo"></div>
     <div id="resumen"></div>
@@ -142,6 +146,7 @@
 var estado = { fecha: null, hoy: null, dia: null, enLinea: true };
 var snap = leerLS("dbxAgenda", null);          // agenda.json
 var pacientes = [];                            // pacientes.json (IndexedDB)
+var contactos = [];                            // pacientes nuevos sin expediente con teléfono (pacientes.json)
 var temporizador = null, sincronizando = false, ultimaPacientes = 0;
 
 /* ---------- Guardado en la tablet ---------- */
@@ -193,6 +198,10 @@ function aBase64Url(bytes) {
 function conectarDropbox() {
   var clave = document.getElementById("clave").value.trim();
   if (!clave) { avisar("Escriba la clave de la app (App key)", true); return; }
+  if (clave.indexOf("sl.") === 0 || clave.length > 30 || /[^A-Za-z0-9]/.test(clave)) {
+    avisar("Eso no es la App key (parece un token de acceso). Copie la \"Clave de la aplicación\" (App key), un texto corto de letras y números, en la pestaña Configuración de la app en Dropbox.", true);
+    return;
+  }
   var al = new Uint8Array(48); crypto.getRandomValues(al);
   var verificador = aBase64Url(al);
   localStorage.setItem("dbxClave", clave);
@@ -287,7 +296,7 @@ function sincronizar() {
             if (p) {
               if (r.r && r.r.error) { quitarPendiente(op); agregarConflicto(p.desc, r.r.error, false); }
               else { if (r.r && r.r.aviso) agregarConflicto(p.desc, r.r.aviso, true); marcar(op, { estado: "aplicado", aplicado: r.aplicado }); }
-              hubo = true;
+              hubo = true; ultimaPacientes = 0;      // teléfonos y notas: bajar pacientes.json en esta vuelta
             }
             return rpc("files/delete_v2", { path: e.path_lower }).catch(function () {});
           });
@@ -310,8 +319,11 @@ function sincronizar() {
         ultimaPacientes = Date.now();
         if (m.rev === localStorage.getItem("dbxPacientesRev") && pacientes.length) return;
         return descargar("/pacientes.json").then(function (txt) {
-          pacientes = JSON.parse(txt).lista; localStorage.setItem("dbxPacientesRev", m.rev);
-          return idbGuardar("pacientes", pacientes);
+          var j = JSON.parse(txt);
+          pacientes = j.lista; contactos = j.contactos || [];
+          localStorage.setItem("dbxPacientesRev", m.rev); localStorage.setItem("dbxPacientesGen", j.generado || "");
+          hubo = true;
+          return idbGuardar("pacientes", pacientes).then(function () { return idbGuardar("contactos", contactos); });
         });
       }).catch(function (e) { if (!noExiste(e)) throw e; });
     })
@@ -331,9 +343,16 @@ function sincronizar() {
 }
 
 // Un cambio ya aplicado deja de mostrarse como pendiente cuando la agenda bajada ya lo incluye
+// (notas y teléfonos: cuando pacientes.json ya los incluye)
 function limpiarAplicados() {
   if (!snap) return;
-  guardarPendientes(pendientes().filter(function (p) { return !(p.estado === "aplicado" && snap.generado >= p.aplicado); }));
+  var pacGen = localStorage.getItem("dbxPacientesGen") || "";
+  guardarPendientes(pendientes().filter(function (p) {
+    if (p.estado !== "aplicado") return true;
+    var tocaPac = p.tipo === "notas" || p.tipo === "telefono" || p.tipo === "vincular" || (p.tipo === "agendar" && p.datos.tel && +p.datos.reg > 0);
+    var tocaAgenda = p.tipo !== "notas" && p.tipo !== "telefono";
+    return !((!tocaAgenda || snap.generado >= p.aplicado) && (!tocaPac || pacGen >= p.aplicado));
+  }));
 }
 function marcar(op, cambios) {
   guardarPendientes(pendientes().map(function (p) { if (p.op === op) for (var k in cambios) p[k] = cambios[k]; return p; }));
@@ -373,7 +392,7 @@ function avisar(texto, esError) {
   a.textContent = texto;
   a.className = esError ? "error" : "";
   clearTimeout(a._t);
-  a._t = setTimeout(function () { a.className = "oculto"; }, esError ? 5000 : 2500);
+  a._t = setTimeout(function () { a.className = "oculto"; }, esError ? Math.max(5000, texto.length * 60) : 2500);
 }
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
@@ -384,7 +403,7 @@ function mostrarConexion(motivo) {
   dbx.refresco = ""; localStorage.removeItem("dbxRefresco");
   document.getElementById("app").classList.add("oculto");
   document.getElementById("login").classList.remove("oculto");
-  document.getElementById("clave").value = dbx.clave || "";
+  document.getElementById("clave").value = (dbx.clave && dbx.clave.indexOf("sl.") !== 0 && dbx.clave.length <= 30) ? dbx.clave : "";
   document.getElementById("motivoConexion").textContent = motivo || "";
 }
 
@@ -396,6 +415,7 @@ function agendaVista() {
   var buscar = function (id) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i]; return null; };
   pendientes().forEach(function (p) {
     var d = p.datos;
+    if (p.tipo === "notas" || p.tipo === "telefono") return;      // no son citas
     if (p.estado === "aplicado" && snap && snap.generado >= p.aplicado) return;
     if (p.tipo === "agendar") {
       if (p.estado === "aplicado") return;     // ya está en la agenda de la computadora con su número
@@ -592,11 +612,13 @@ function datosPaciente(reg) { for (var i = 0; i < pacientes.length; i++) if (pac
 function tocarCita(id) {
   var c = buscarCita(id); if (!c) return;
   citaActual = c;
-  var p = c.reg > 0 ? datosPaciente(c.reg) : null, extra = [];
-  if (p) { if (p[2]) extra.push(p[2]); if (p[3]) extra.push("Tel: " + p[3]); if (p[4]) extra.push(p[4]); if (p[5]) extra.push("Dx: " + p[5]); if (p[6]) extra.push("Deuda: $" + p[6]); }
+  var p = c.reg > 0 ? pacienteVista(c.reg) : null, extra = [];
+  if (p) { if (p.edad) extra.push(p.edad); if (p.tel) extra.push("Tel: " + p.tel); if (p.cuidad) extra.push(p.cuidad); if (p.dx) extra.push("Dx: " + p.dx); if (p.deuda) extra.push("Deuda: $" + p.deuda); }
   var html = '<h3>' + esc(c.nombre) + '</h3><div class="sub">' + (c.reg > 0 ? "Expediente #" + c.reg : "Paciente nuevo, sin expediente") +
              (c.t ? " · " + esc(c.t) : " · sin hora") + (c.atendido ? " · ya atendido" : "") + (c.pendiente ? " · pendiente" : "") +
-             (extra.length ? "<br>" + esc(extra.join(" · ")) : "") + (c.obs ? "<br>" + esc(c.obs) : "") + '</div>';
+             (extra.length ? "<br>" + esc(extra.join(" · ")) : "") + (c.obs ? "<br>" + esc(c.obs) : "") + '</div>' +
+             (p && p.notas ? '<div class="notas">📝 ' + esc(p.notas) + '</div>' : '');
+  if (c.reg > 0) html += '<button class="ancho" onclick="abrirFicha(' + c.reg + ',0)">📞 Teléfonos y notas del paciente</button>';
   html += '<label class="campo">Cambiar a la hora:</label>' + botonesHoras("cambiarA", c.h);
   if (c.h) html += '<button class="ancho" onclick="cambiarA(\'\')">Quitar la hora (dejar sin hora)</button>';
   if (!c.atendido) html += '<button class="ancho" onclick="abrirMoverDia()">Cambiar a otro día…</button>';
@@ -685,7 +707,7 @@ function buscarProgramado() {
     for (var i = 0; i < pacientes.length && res.length < 30; i++) {
       var p = pacientes[i];
       if (/^\d+$/.test(q) ? String(p[0]) === q : palabras.every(function (w) { return sinAcentos(p[1]).indexOf(w) >= 0; }))
-        res.push({ reg: p[0], nombre: p[1], edad: p[2], tel: p[3], cuidad: p[4] });
+        { var v = pacienteVista(p[0]); res.push({ reg: p[0], nombre: p[1], edad: p[2], tel: v ? v.tel : p[3], cuidad: p[4] }); }
     }
     busqueda.lista = res;
     document.getElementById("resultados").innerHTML = res.map(function (p, i) {
@@ -725,10 +747,10 @@ function abrirAgendar(hora) {
   ag.hora = hora || "";
   abrirHoja('<h3>Agendar paciente</h3><div class="sub">' + esc(estado.vista.titulo) + '</div>' +
     '<div class="pestanas"><button id="tabExp" onclick="modoAgendar(\'exp\')">Con expediente</button><button id="tabNuevo" onclick="modoAgendar(\'nuevo\')">Nuevo (sin expediente)</button></div>' +
-    '<div id="zonaExp">' + cajaBusqueda(function (p) { if (p.tel && !document.getElementById("tel").value) document.getElementById("tel").value = p.tel; }) + '</div>' +
+    '<div id="zonaExp">' + cajaBusqueda(function (p) { if (p.tel && !document.getElementById("tel").value) document.getElementById("tel").value = p.tel; mostrarNotasAg(p); }) + '<div id="notasAg"></div></div>' +
     '<div id="zonaNuevo" class="oculto"><input id="nombreNuevo" placeholder="Nombre completo del paciente nuevo" autocomplete="off"></div>' +
     '<label class="campo">Hora:</label><div id="horasAg"></div>' +
-    '<label class="campo">Teléfono:</label><input id="tel" type="tel" inputmode="tel" autocomplete="off">' +
+    '<label class="campo">Teléfono (queda como principal en Datos Generales):</label><input id="tel" type="tel" inputmode="tel" autocomplete="off">' +
     '<label class="campo">Observaciones:</label><input id="obs" autocomplete="off">' +
     '<button class="verde ancho" onclick="agendar()">Agendar</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>');
   modoAgendar("exp"); pintarHorasAg();
@@ -781,11 +803,191 @@ function revisarProximas(datos, nombre, proximas, desc) {
   };
 }
 
+/* ---------- Directorio telefónico y notas de la secretaria [2026-12-22] ---------- */
+// Trabaja con la lista de pacientes guardada en la tablet (sirve con la PC apagada). Las notas y los
+// teléfonos nuevos quedan "pendientes" hasta que la computadora los guarda en Datos Generales.
+function fmtTel(t) { var d = String(t || "").replace(/\D/g, ""); if (d.length === 11 && d.indexOf("503") === 0) d = d.slice(3); return d.length === 8 ? d.slice(0, 4) + "-" + d.slice(4) : String(t || "").trim(); }
+function digitos(t) { var d = String(t || "").replace(/\D/g, ""); return d.length === 11 && d.indexOf("503") === 0 ? d.slice(3) : d; }
+function pendienteVisiblePac(p) { return p.estado !== "aplicado" || !(localStorage.getItem("dbxPacientesGen") >= p.aplicado); }
+
+// Datos del paciente = pacientes.json + cambios pendientes de esta tablet
+function pacienteVista(reg) {
+  var a = datosPaciente(reg);
+  if (!a) return null;
+  var f = { reg: a[0], nombre: a[1], edad: a[2], tel: a[3] || "", cuidad: a[4], dx: a[5], deuda: a[6], notas: a[7] || "", otros: [], contacto: 0 };
+  (a[8] ? String(a[8]).split(";") : []).forEach(function (s) { var x = s.split("|"); f.otros.push({ id: +x[0], tel: x[1] || "", desc: x[2] || "" }); });
+  var principal = function (nuevo) {
+    nuevo = fmtTel(nuevo);
+    if (digitos(nuevo) === digitos(f.tel)) { f.tel = nuevo; return; }
+    f.otros = f.otros.filter(function (o) { return digitos(o.tel) !== digitos(nuevo); });
+    if (f.tel) f.otros.push({ id: 0, tel: f.tel, desc: "anterior", pend: true });
+    f.tel = nuevo; f.telPend = true;
+  };
+  pendientes().forEach(function (p) {
+    var d = p.datos;
+    if (+d.reg !== reg || !pendienteVisiblePac(p)) return;
+    if (p.tipo === "notas") { f.notas = d.notas; f.notasPend = true; }
+    else if (p.tipo === "agendar" && d.tel && digitos(d.tel).length >= 7) principal(d.tel);
+    else if (p.tipo === "telefono") {
+      if (d.accion === "agregar") { if (d.principal === "1") principal(d.tel); else f.otros.push({ id: 0, tel: fmtTel(d.tel), desc: d.desc, pend: true }); }
+      else if (d.accion === "quitar") {
+        if (+d.id > 0) f.otros = f.otros.filter(function (o) { return o.id !== +d.id; });
+        else if (f.tel) { f.otros.push({ id: 0, tel: f.tel, desc: "anterior", pend: true }); f.tel = ""; }
+      } else if (d.accion === "vincularContacto") {
+        if (d.tel) principal(d.tel);
+      } else if (d.accion === "principal") {
+        var o = f.otros.filter(function (x) { return x.id === +d.id; })[0];
+        if (o) principal(o.tel);
+      }
+    }
+  });
+  f.tels = (f.tel ? [{ id: 0, tel: f.tel, desc: "principal", principal: true, pend: f.telPend }] : []).concat(f.otros);
+  return f;
+}
+function contactosVista() {
+  var l = (contactos || []).map(function (c) { return { id: c[0], nombre: c[1], tel: c[2], desc: c[3] }; });
+  pendientes().forEach(function (p) {
+    if (p.tipo === "telefono" && p.datos.accion === "vincularContacto" && pendienteVisiblePac(p)) l = l.filter(function (c) { return c.id !== +p.datos.id; });
+  });
+  return l;
+}
+
+function abrirDirectorio(q) {
+  abrirHoja('<h3>Directorio</h3><div class="sub">Buscar por nombre, # de registro o teléfono</div>' +
+    '<input id="qd" type="search" autocomplete="off" placeholder="Nombre, registro o teléfono" oninput="buscarDirProgramado()">' +
+    '<div id="resDir" class="resultados" style="max-height:60vh"></div><button class="ancho" onclick="cerrarHoja()">Cerrar</button>');
+  var i = document.getElementById("qd");
+  if (q) { i.value = q; buscarDirProgramado(); }
+  setTimeout(function () { i.focus(); }, 100);
+}
+var dirT = null;
+function buscarDirProgramado() {
+  clearTimeout(dirT);
+  dirT = setTimeout(function () {
+    var q = document.getElementById("qd").value.trim(), res = [];
+    if (q.length < 2) { document.getElementById("resDir").innerHTML = ""; return; }
+    if (!pacientes.length) { document.getElementById("resDir").innerHTML = '<div class="vacio">Todavía no se ha bajado la lista de pacientes.</div>'; return; }
+    var num = q.replace(/[\s\-()+]/g, ""), esNum = /^\d+$/.test(num), palabras = sinAcentos(q).split(/\s+/).filter(Boolean);
+    for (var i = 0; i < pacientes.length && res.length < 40; i++) {
+      var p = pacientes[i], ok;
+      if (esNum) ok = (num.length <= 6 && String(p[0]) === num) || (num.length >= 4 && (String(p[3] || "").replace(/\D/g, "").indexOf(num) >= 0 || String(p[8] || "").replace(/[^0-9;]/g, "").indexOf(num) >= 0));
+      else ok = palabras.every(function (w) { return sinAcentos(p[1]).indexOf(w) >= 0; });
+      if (ok) res.push(pacienteVista(p[0]));
+    }
+    // también teléfonos agregados en la tablet que todavía no llegan a la computadora
+    if (esNum && num.length >= 4) pendientes().forEach(function (pp) {
+      var d = pp.datos;
+      if ((pp.tipo === "telefono" || pp.tipo === "agendar") && +d.reg > 0 && digitos(d.tel).indexOf(num) >= 0 && !res.some(function (r) { return r && r.reg === +d.reg; })) res.push(pacienteVista(+d.reg));
+    });
+    contactosVista().forEach(function (c) {
+      if (esNum ? num.length >= 4 && digitos(c.tel).indexOf(num) >= 0 : palabras.every(function (w) { return sinAcentos(c.nombre).indexOf(w) >= 0; }))
+        res.push({ reg: 0, contacto: c.id, nombre: c.nombre, edad: "", cuidad: "", notas: "", tels: [{ id: c.id, tel: c.tel, desc: c.desc, principal: true }] });
+    });
+    res = res.filter(Boolean);
+    document.getElementById("resDir").innerHTML = res.map(function (f) {
+      var tels = f.tels.map(function (t) { return t.tel + (t.principal || !t.desc ? "" : " (" + t.desc + ")"); }).join(", ");
+      return '<div class="fila" onclick="abrirFicha(' + f.reg + ',' + (f.contacto || 0) + ')"><div class="quien">' + esc(f.nombre) +
+        (f.reg > 0 ? '<span class="etiqueta">#' + f.reg + '</span>' : '<span class="etiqueta nuevo">sin expediente</span>') +
+        '<div class="obs">' + esc([tels, f.edad, f.cuidad].filter(Boolean).join(" · ")) + '</div>' +
+        (f.notas ? '<div class="obs notas">📝 ' + esc(f.notas) + '</div>' : '') + '</div></div>';
+    }).join("") || '<div class="vacio">No se encontró. Pruebe con otra parte del nombre o del número.</div>';
+  }, 250);
+}
+
+var fichaActual = null;
+function abrirFicha(reg, contacto) {
+  var f;
+  if (reg > 0) f = pacienteVista(reg);
+  else { var c = contactosVista().filter(function (x) { return x.id === contacto; })[0]; if (c) f = { reg: 0, contacto: c.id, nombre: c.nombre, edad: "", cuidad: "", notas: "", tels: [{ id: c.id, tel: c.tel, desc: c.desc, principal: true }] }; }
+  if (!f) { avisar("No se encontró en la lista de pacientes de la tablet", true); return; }
+  fichaActual = f;
+  var hoy = hoyLocal(), citas = reg > 0 ? agendaVista().filter(function (x) { return x.reg === reg && x.f >= hoy; }).sort(function (a, b) { return a.f < b.f ? -1 : 1; }) : [];
+  var html = '<h3>' + esc(f.nombre) + '</h3><div class="sub">' + (f.reg > 0 ? "Expediente #" + f.reg : "Paciente nuevo, sin expediente") +
+    [f.edad, f.cuidad].filter(Boolean).map(function (x) { return " · " + esc(x); }).join("") +
+    (f.dx ? "<br>Último dx: " + esc(f.dx) : "") + (f.deuda ? "<br>Deuda: $" + esc(f.deuda) : "") + '</div>';
+  html += '<label class="campo">Teléfonos:</label>';
+  if (!f.tels.length) html += '<div class="vacio">Sin teléfono</div>';
+  f.tels.forEach(function (t, i) {
+    html += '<div class="fila"><div class="quien"><a href="tel:' + esc(t.tel.replace(/[^0-9+]/g, "")) + '" style="color:#7CFC00">' + esc(t.tel) + '</a>' +
+      (t.pend ? '<span class="etiqueta pend">pendiente</span>' : '') +
+      '<div class="obs">' + esc(t.principal ? "principal (Datos Generales)" : (t.desc || "")) + '</div></div>' +
+      (f.reg > 0 && !t.pend ? (t.principal ? '' : '<button onclick="telPrincipal(' + i + ')">Principal</button>') + '<button onclick="telQuitar(' + i + ')">Quitar</button>' : '') + '</div>';
+  });
+  if (f.reg > 0) html += '<button class="ancho" onclick="telAgregar()">+ Agregar teléfono</button>' +
+    '<label class="campo">Notas de la secretaria (no salen en la Agenda principal)' + (f.notasPend ? ' · pendiente' : '') + ':</label><textarea id="notasFicha" rows="3">' + esc(f.notas) + '</textarea>' +
+    '<button class="verde ancho" onclick="guardarNotasFicha()">Guardar notas</button>';
+  if (citas.length) {
+    html += '<label class="campo">Próximas citas:</label>';
+    citas.forEach(function (c) { html += '<div class="fila" onclick="cerrarHoja();cargar(\'' + c.f + '\')"><div class="quien">' + esc(tituloDe(c.f) + (c.h ? " a las " + hora12(c.h) : " (sin hora)")) + (c.pendiente ? '<span class="etiqueta pend">pendiente</span>' : '') + '</div></div>'; });
+  }
+  html += '<button class="verde ancho" onclick="agendarDesdeFicha()">Agendar a este paciente</button>';
+  if (f.reg <= 0) html += '<button class="ancho" onclick="vincularContacto()">Vincular a expediente</button>';
+  html += '<button class="ancho" onclick="abrirDirectorio()">← Directorio</button><button class="ancho" onclick="cerrarHoja()">Cerrar</button>';
+  abrirHoja(html);
+}
+function cambioFicha(tipo, datos, desc) {
+  var f = fichaActual;
+  cambio(tipo, datos, f.nombre, desc);
+  abrirFicha(f.reg || +datos.reg || 0, f.reg > 0 ? 0 : f.contacto);
+}
+function guardarNotasFicha() {
+  var f = fichaActual;
+  cambioFicha("notas", { reg: f.reg, notas: document.getElementById("notasFicha").value }, "Notas de " + f.nombre);
+}
+function telAgregar() {
+  var f = fichaActual, tel = prompt("Número de teléfono de " + f.nombre + ":");
+  if (!tel) return;
+  if (digitos(tel).length < 7) { avisar("Número no válido", true); return; }
+  var principal = confirm("¿Es el teléfono PRINCIPAL (el de Datos Generales)?\n\nAceptar = principal (el que estaba queda como \"anterior\")\nCancelar = teléfono adicional");
+  var desc = principal ? "" : (prompt("¿De quién es o qué es? (ej.: mamá, WhatsApp, trabajo)") || "");
+  cambioFicha("telefono", { accion: "agregar", reg: f.reg, tel: tel, desc: desc, principal: principal ? "1" : "0" }, "Teléfono " + fmtTel(tel) + " de " + f.nombre);
+}
+function telQuitar(i) {
+  var f = fichaActual, t = f.tels[i];
+  if (!confirm("¿Quitar el teléfono " + t.tel + "?" + (t.principal ? "\n(Sale de Datos Generales y queda como \"anterior\")" : ""))) return;
+  cambioFicha("telefono", { accion: "quitar", reg: f.reg, id: t.principal ? 0 : t.id }, "Quitar teléfono " + t.tel + " de " + f.nombre);
+}
+function telPrincipal(i) {
+  var f = fichaActual, t = f.tels[i];
+  cambioFicha("telefono", { accion: "principal", reg: f.reg, id: t.id }, t.tel + " como principal de " + f.nombre);
+}
+function vincularContacto() {
+  var f = fichaActual, r = prompt("Número de expediente (# de registro) de " + f.nombre + ":");
+  if (!r || !/^\d+$/.test(r.trim())) return;
+  var p = pacienteVista(+r.trim());
+  if (!p) { avisar("No está el expediente " + r + " en la lista de la tablet", true); return; }
+  if (!confirm("¿\"" + f.nombre + "\" es " + p.nombre + " (#" + p.reg + ")?\nSu teléfono pasará a ser el principal en Datos Generales.")) return;
+  cambio("telefono", { accion: "vincularContacto", id: f.contacto, reg: p.reg, tel: f.tels[0].tel }, p.nombre, "Vincular contacto \"" + f.nombre + "\" con #" + p.reg);
+  abrirFicha(p.reg, 0);
+}
+function agendarDesdeFicha() {
+  var f = fichaActual, tel = f.tels.length ? f.tels[0].tel : "";
+  abrirAgendar(null);
+  if (!document.getElementById("tel")) return;
+  document.getElementById("tel").value = tel;
+  if (f.reg > 0) {
+    document.getElementById("q").value = f.nombre;
+    busqueda.lista = [{ reg: f.reg, nombre: f.nombre, edad: f.edad, tel: tel, cuidad: f.cuidad, notas: f.notas }];
+    document.getElementById("resultados").innerHTML = '<div class="fila" onclick="elegirPaciente(0)"><div class="quien">' + esc(f.nombre) + '<span class="etiqueta">#' + f.reg + '</span></div></div>';
+    elegirPaciente(0);
+  } else {
+    modoAgendar("nuevo");
+    document.getElementById("nombreNuevo").value = f.nombre;
+  }
+}
+function mostrarNotasAg(p) {
+  var d = document.getElementById("notasAg");
+  if (!d) return;
+  var v = p && p.reg > 0 ? pacienteVista(p.reg) : null;
+  d.innerHTML = v && v.notas ? '<div class="notas">📝 ' + esc(v.notas) + '</div>' : "";
+}
+
 /* ---------- Arranque ---------- */
 function iniciar() {
   document.getElementById("login").classList.add("oculto");
   document.getElementById("app").classList.remove("oculto");
   idbLeer("pacientes").then(function (l) { if (l && !pacientes.length) pacientes = l; });
+  idbLeer("contactos").then(function (l) { if (l && !contactos.length) contactos = l; });
   pintarDia(estado.fecha);
   sincronizar();
   clearInterval(temporizador);

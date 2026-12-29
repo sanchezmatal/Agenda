@@ -349,8 +349,8 @@ function limpiarAplicados() {
   var pacGen = localStorage.getItem("dbxPacientesGen") || "";
   guardarPendientes(pendientes().filter(function (p) {
     if (p.estado !== "aplicado") return true;
-    var tocaPac = p.tipo === "notas" || p.tipo === "telefono" || p.tipo === "vincular" || (p.tipo === "agendar" && p.datos.tel && +p.datos.reg > 0);
-    var tocaAgenda = p.tipo !== "notas" && p.tipo !== "telefono";
+    var tocaPac = p.tipo === "notas" || p.tipo === "telefono" || p.tipo === "pago" || p.tipo === "vincular" || (p.tipo === "agendar" && p.datos.tel && +p.datos.reg > 0);
+    var tocaAgenda = p.tipo !== "notas" && p.tipo !== "telefono" && p.tipo !== "pago";
     return !((!tocaAgenda || snap.generado >= p.aplicado) && (!tocaPac || pacGen >= p.aplicado));
   }));
 }
@@ -415,7 +415,7 @@ function agendaVista() {
   var buscar = function (id) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i]; return null; };
   pendientes().forEach(function (p) {
     var d = p.datos;
-    if (p.tipo === "notas" || p.tipo === "telefono") return;      // no son citas
+    if (p.tipo === "notas" || p.tipo === "telefono" || p.tipo === "pago") return;      // no son citas
     if (p.estado === "aplicado" && snap && snap.generado >= p.aplicado) return;
     if (p.tipo === "agendar") {
       if (p.estado === "aplicado") return;     // ya está en la agenda de la computadora con su número
@@ -619,6 +619,7 @@ function tocarCita(id) {
              (c.t ? " · " + esc(c.t) : " · sin hora") + (c.atendido ? " · ya atendido" : "") + (c.pendiente ? " · pendiente" : "") +
              (extra.length ? "<br>" + esc(extra.join(" · ")) : "") + (c.obs ? "<br>" + esc(c.obs) : "") + '</div>' +
              (p && p.notas ? '<div class="notas">📝 ' + esc(p.notas) + '</div>' : '');
+  if (p && p.deuda) html += '<button class="verde ancho" onclick="abrirPago(' + c.reg + ')">💵 Recibir pago (debe $' + esc(p.deuda) + ')</button>';
   if (c.reg > 0) html += '<button class="ancho" onclick="abrirFicha(' + c.reg + ',0)">📞 Teléfonos y notas del paciente</button>';
   html += '<label class="campo">Cambiar a la hora:</label>' + botonesHoras("cambiarA", c.h);
   if (c.h) html += '<button class="ancho" onclick="cambiarA(\'\')">Quitar la hora (dejar sin hora)</button>';
@@ -830,6 +831,7 @@ function pacienteVista(reg) {
     var d = p.datos;
     if (+d.reg !== reg || !pendienteVisiblePac(p)) return;
     if (p.tipo === "notas") { f.notas = d.notas; f.notasPend = true; }
+    else if (p.tipo === "pago") { var q = centavos(f.deuda) - centavos(d.monto); f.deuda = q > 0 ? (q / 100).toFixed(2) : ""; f.pagoPend = true; }
     else if (p.tipo === "agendar" && d.tel && digitos(d.tel).length >= 7) principal(d.tel);
     else if (p.tipo === "telefono") {
       if (d.accion === "agregar") { if (d.principal === "1") principal(d.tel); else f.otros.push({ id: 0, tel: fmtTel(d.tel), desc: d.desc, pend: true }); }
@@ -897,6 +899,46 @@ function buscarDirProgramado() {
   }, 250);
 }
 
+/* ---------- Recibir pagos de deuda [2026-12-29] ---------- */
+function centavos(s) {
+  var t = String(s == null ? "" : s).replace(/[$\s]/g, "");
+  if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(",", ".");
+  return /^\d*\.?\d{0,2}$/.test(t) && /\d/.test(t) ? Math.round(parseFloat(t) * 100) : 0;
+}
+function dinero(c) { return "$" + (c / 100).toFixed(2); }
+var pagoActual = null;
+function abrirPago(reg) {
+  var f = pacienteVista(reg);
+  if (!f || !centavos(f.deuda)) { avisar("Este paciente no debe nada", true); return; }
+  pagoActual = f;
+  abrirHoja('<h3>Recibir pago</h3><div class="sub">' + esc(f.nombre) + ' · #' + f.reg + '<br><b style="font-size:20px">Debe ' + dinero(centavos(f.deuda)) + '</b>' +
+    (f.pagoPend ? '<br>(ya descontado un pago pendiente de llegar a la computadora)' : '') + '</div>' +
+    '<label class="campo">Cantidad recibida $:</label><input id="montoPago" inputmode="decimal" autocomplete="off" oninput="pintarQueda()">' +
+    '<button class="ancho" onclick="document.getElementById(\'montoPago\').value=(centavos(pagoActual.deuda)/100).toFixed(2);pintarQueda()">Pagó todo (' + dinero(centavos(f.deuda)) + ')</button>' +
+    '<div class="sub" id="quedaPago" style="min-height:22px;font-size:17px"></div>' +
+    '<label class="campo">Forma de pago:</label><select id="formaPago" style="width:100%;padding:12px;font-size:17px;background:#222;color:#eee;border:1px solid #555;border-radius:8px"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option></select>' +
+    '<label class="campo">Quién pagó (si no fue el paciente):</label><input id="personaPago" maxlength="100" autocomplete="off">' +
+    '<label class="campo">Nota:</label><input id="notaPago" maxlength="200" autocomplete="off">' +
+    '<button class="verde ancho" onclick="guardarPago()">Guardar pago</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>');
+}
+function pintarQueda() {
+  var m = centavos(document.getElementById("montoPago").value), debe = centavos(pagoActual.deuda), q = document.getElementById("quedaPago");
+  q.textContent = !m ? "" : m > debe ? "Es más de lo que debe" : m === debe ? "Queda en $0.00 (pago total)" : "Queda debiendo " + dinero(debe - m) + " (parcial)";
+  q.style.color = m > debe ? "#ff6b6b" : "#7CFC00";
+}
+function guardarPago() {
+  // el saldo se vuelve a leer: pudo llegar una lista nueva mientras la ventana estaba abierta
+  var f = pacienteVista(pagoActual.reg) || pagoActual, m = centavos(document.getElementById("montoPago").value), debe = centavos(f.deuda);
+  if (!m) { avisar("Escriba la cantidad, por ejemplo 10 o 10.50", true); return; }
+  if (m > debe) { avisar("La cantidad es mayor que lo que debe (" + dinero(debe) + ")", true); return; }
+  var forma = document.getElementById("formaPago").value, n = new Date(), dos = function (x) { return (x < 10 ? "0" : "") + x; };
+  if (!confirm("¿Guardar el pago de " + f.nombre + "?\n\nRecibido: " + dinero(m) + " (" + forma + ")\n" + (m === debe ? "Queda en $0.00 (pago total)" : "Queda debiendo " + dinero(debe - m)))) return;
+  cambio("pago", { reg: f.reg, monto: (m / 100).toFixed(2), saldo: (debe / 100).toFixed(2), forma: forma, persona: document.getElementById("personaPago").value.trim(),
+                   nota: document.getElementById("notaPago").value.trim(),
+                   fechaPago: n.getFullYear() + "-" + dos(n.getMonth() + 1) + "-" + dos(n.getDate()) + " " + dos(n.getHours()) + ":" + dos(n.getMinutes()) },
+         f.nombre, "Pago de " + dinero(m) + " de " + f.nombre);
+}
+
 var fichaActual = null;
 function abrirFicha(reg, contacto) {
   var f;
@@ -908,6 +950,8 @@ function abrirFicha(reg, contacto) {
   var html = '<h3>' + esc(f.nombre) + '</h3><div class="sub">' + (f.reg > 0 ? "Expediente #" + f.reg : "Paciente nuevo, sin expediente") +
     [f.edad, f.cuidad].filter(Boolean).map(function (x) { return " · " + esc(x); }).join("") +
     (f.dx ? "<br>Último dx: " + esc(f.dx) : "") + (f.deuda ? "<br>Deuda: $" + esc(f.deuda) : "") + '</div>';
+  if (f.reg > 0 && f.deuda) html += '<button class="verde ancho" onclick="abrirPago(' + f.reg + ')">💵 Recibir pago (debe $' + esc(f.deuda) + ')</button>';
+  else if (f.pagoPend) html += '<div class="sub">Pago pendiente de llegar a la computadora: queda en $0.00</div>';
   html += '<label class="campo">Teléfonos:</label>';
   if (!f.tels.length) html += '<div class="vacio">Sin teléfono</div>';
   f.tels.forEach(function (t, i) {

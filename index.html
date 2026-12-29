@@ -419,7 +419,7 @@ function agendaVista() {
     if (p.estado === "aplicado" && snap && snap.generado >= p.aplicado) return;
     if (p.tipo === "agendar") {
       if (p.estado === "aplicado") return;     // ya está en la agenda de la computadora con su número
-      lista.push({ id: p.tempId, f: d.fecha, nombre: p.nombre, reg: +d.reg, obs: d.obs || "", atendido: false, h: d.hora || "", pendiente: true });
+      lista.push({ id: p.tempId, f: d.fecha, nombre: p.nombre, reg: +d.reg, obs: obsConRazon(d), atendido: false, h: d.hora || "", pendiente: true });
       (d.borrar ? String(d.borrar).split(",") : []).forEach(function (s) { var c = buscar(+s); if (c) lista.splice(lista.indexOf(c), 1); });
       return;
     }
@@ -435,7 +435,8 @@ function agendaVista() {
 
 function construirDia(fecha) {
   var dow = fechaDe(fecha).getDay();
-  var sem = snap ? snap.dias[dow] : { horario: "", slots: [] };
+  // horario especial de ese día (p. ej. 24 y 31 de diciembre), si no el del día de la semana
+  var sem = snap ? ((snap.especiales && snap.especiales[fecha]) || snap.dias[dow]) : { horario: "", slots: [] };
   var motivo = null;
   if (fecha < hoyLocal()) motivo = "Este día ya pasó";
   else if (snap && snap.cerrados[fecha]) motivo = "Este día " + snap.cerrados[fecha];
@@ -741,6 +742,7 @@ function vincular() {
 }
 
 /* ---------- Agendar ---------- */
+function obsConRazon(d) { var r = (d.razon || "").trim(), o = d.obs || ""; return r ? "Razón: " + r + (o ? " · " + o : "") : o; }
 var ag = { modo: "exp", hora: "" };
 function abrirAgendar(hora) {
   if (estado.vista.motivo) { avisar(estado.vista.motivo, true); return; }
@@ -750,6 +752,7 @@ function abrirAgendar(hora) {
     '<div id="zonaExp">' + cajaBusqueda(function (p) { if (p.tel && !document.getElementById("tel").value) document.getElementById("tel").value = p.tel; mostrarNotasAg(p); }) + '<div id="notasAg"></div></div>' +
     '<div id="zonaNuevo" class="oculto"><input id="nombreNuevo" placeholder="Nombre completo del paciente nuevo" autocomplete="off"></div>' +
     '<label class="campo">Hora:</label><div id="horasAg"></div>' +
+    '<label class="campo">Razón de la consulta (por qué viene esta vez):</label><input id="razon" maxlength="200" autocomplete="off">' +
     '<label class="campo">Teléfono (queda como principal en Datos Generales):</label><input id="tel" type="tel" inputmode="tel" autocomplete="off">' +
     '<label class="campo">Observaciones:</label><input id="obs" autocomplete="off">' +
     '<button class="verde ancho" onclick="agendar()">Agendar</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>');
@@ -781,13 +784,13 @@ function agendar() {
   var otro = ag.hora ? ocupanteDe(ag.hora, 0) : null;
   if (otro && !confirm("A las " + textoHora(ag.hora) + " ya está " + otro + ".\n¿Citar también a esa hora?")) return;
   if (!ag.hora && !confirm("¿Agendar sin hora (sobrecupo)?")) return;
-  var datos = { fecha: fecha, reg: reg, nombre: nombre, hora: ag.hora, tel: document.getElementById("tel").value, obs: document.getElementById("obs").value, borrar: "" };
-  var desc = "Agendar a " + nombre + " el " + estado.vista.titulo + (ag.hora ? " a las " + textoHora(ag.hora) : " sin hora");
+  var datos = { fecha: fecha, reg: reg, nombre: nombre, hora: ag.hora, razon: document.getElementById("razon").value.trim(), tel: document.getElementById("tel").value, obs: document.getElementById("obs").value, borrar: "" };
+  var desc = "Agendar a " + nombre + " el " + estado.vista.titulo + (ag.hora ? " a las " + textoHora(ag.hora) : " sin hora") + (datos.razon ? "\nRazón: " + datos.razon : "\n(sin razón de la consulta)");
   // Citas en los próximos 30 días (de mañana en adelante)
   var desde = sumarDias(hoyLocal(), 1), hasta = sumarDias(hoyLocal(), 30);
   var proximas = reg > 0 ? vista.filter(function (x) { return x.reg === reg && x.id > 0 && x.f >= desde && x.f <= hasta && x.f !== fecha; }) : [];
   if (proximas.length) { revisarProximas(datos, nombre, proximas, desc); return; }
-  if (confirm("¿" + desc + "?")) cambio("agendar", datos, nombre, desc);
+  if (confirm("¿" + desc.replace("\n", "?\n"))) cambio("agendar", datos, nombre, desc);
 }
 function revisarProximas(datos, nombre, proximas, desc) {
   var html = '<h3>' + esc(nombre) + ' ya tiene cita</h3><div class="sub">Marque las citas que quiere BORRAR. Las que no marque se quedan.</div>';

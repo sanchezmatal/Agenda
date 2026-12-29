@@ -53,6 +53,9 @@
 
   #btnAgendar { position: fixed; right: 16px; bottom: 16px; z-index: 6; padding: 16px 22px; border-radius: 30px; background: #1f6f2a; font-weight: bold; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
 
+  #btnCobrar { position: fixed; left: 16px; bottom: 16px; z-index: 6; padding: 16px 22px; border-radius: 30px; background: #8a5a00; font-weight: bold; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
+  .debe { color: #ff8a80; font-weight: bold; }
+
   /* Ventana de abajo */
   #fondo { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 10; }
   #hoja { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; background: #141414; border-radius: 18px 18px 0 0; padding: 18px 16px 24px;
@@ -125,6 +128,7 @@
     <h2 id="tituloSinHora">Sin hora</h2>
     <div id="sinHora"></div>
   </main>
+  <button id="btnCobrar" onclick="abrirCobrar()">💵 Recibir pago</button>
   <button id="btnAgendar" onclick="abrirAgendar(null)">+ Agendar</button>
 </section>
 
@@ -350,7 +354,7 @@ function limpiarAplicados() {
   guardarPendientes(pendientes().filter(function (p) {
     if (p.estado !== "aplicado") return true;
     var tocaPac = p.tipo === "notas" || p.tipo === "telefono" || p.tipo === "pago" || p.tipo === "vincular" || (p.tipo === "agendar" && p.datos.tel && +p.datos.reg > 0);
-    var tocaAgenda = p.tipo !== "notas" && p.tipo !== "telefono" && p.tipo !== "pago";
+    var tocaAgenda = p.tipo !== "notas" && p.tipo !== "telefono" && p.tipo !== "pago" && p.tipo !== "pagoConsulta";
     return !((!tocaAgenda || snap.generado >= p.aplicado) && (!tocaPac || pacGen >= p.aplicado));
   }));
 }
@@ -415,7 +419,7 @@ function agendaVista() {
   var buscar = function (id) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i]; return null; };
   pendientes().forEach(function (p) {
     var d = p.datos;
-    if (p.tipo === "notas" || p.tipo === "telefono" || p.tipo === "pago") return;      // no son citas
+    if (p.tipo === "notas" || p.tipo === "telefono" || p.tipo === "pago" || p.tipo === "pagoConsulta") return;      // no son citas
     if (p.estado === "aplicado" && snap && snap.generado >= p.aplicado) return;
     if (p.tipo === "agendar") {
       if (p.estado === "aplicado") return;     // ya está en la agenda de la computadora con su número
@@ -619,7 +623,7 @@ function tocarCita(id) {
              (c.t ? " · " + esc(c.t) : " · sin hora") + (c.atendido ? " · ya atendido" : "") + (c.pendiente ? " · pendiente" : "") +
              (extra.length ? "<br>" + esc(extra.join(" · ")) : "") + (c.obs ? "<br>" + esc(c.obs) : "") + '</div>' +
              (p && p.notas ? '<div class="notas">📝 ' + esc(p.notas) + '</div>' : '');
-  if (p && p.deuda) html += '<button class="verde ancho" onclick="abrirPago(' + c.reg + ')">💵 Recibir pago (debe $' + esc(p.deuda) + ')</button>';
+  html += '<button class="verde ancho" onclick="abrirPagoCita(' + c.id + ')">💵 Recibir pago' + (p && p.deuda ? ' (debe $' + esc(p.deuda) + ')' : '') + '</button>';
   if (c.reg > 0) html += '<button class="ancho" onclick="abrirFicha(' + c.reg + ',0)">📞 Teléfonos y notas del paciente</button>';
   html += '<label class="campo">Cambiar a la hora:</label>' + botonesHoras("cambiarA", c.h);
   if (c.h) html += '<button class="ancho" onclick="cambiarA(\'\')">Quitar la hora (dejar sin hora)</button>';
@@ -695,7 +699,7 @@ function confirmarMover() {
 /* ---------- Buscar pacientes (lista guardada en la tablet) ---------- */
 var busqueda = { t: null, elegido: null, lista: [] };
 function cajaBusqueda(alElegir) {
-  busqueda.elegido = null; busqueda.lista = []; busqueda.alElegir = alElegir;
+  busqueda.elegido = null; busqueda.lista = []; busqueda.alElegir = alElegir; busqueda.manual = false;
   return '<input id="q" type="search" placeholder="Nombre o # de registro" autocomplete="off" oninput="buscarProgramado()">' + '<div id="resultados" class="resultados"></div>';
 }
 function sinAcentos(s) { s = String(s || "").toLowerCase(); return s.normalize ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s; }
@@ -709,14 +713,14 @@ function buscarProgramado() {
     for (var i = 0; i < pacientes.length && res.length < 30; i++) {
       var p = pacientes[i];
       if (/^\d+$/.test(q) ? String(p[0]) === q : palabras.every(function (w) { return sinAcentos(p[1]).indexOf(w) >= 0; }))
-        { var v = pacienteVista(p[0]); res.push({ reg: p[0], nombre: p[1], edad: p[2], tel: v ? v.tel : p[3], cuidad: p[4] }); }
+        { var v = pacienteVista(p[0]); res.push({ reg: p[0], nombre: p[1], edad: p[2], tel: v ? v.tel : p[3], cuidad: p[4], deuda: v ? v.deuda : p[6] }); }
     }
     busqueda.lista = res;
     document.getElementById("resultados").innerHTML = res.map(function (p, i) {
       return '<div class="fila" onclick="elegirPaciente(' + i + ')"><div class="quien">' + esc(p.nombre) + '<span class="etiqueta">#' + p.reg + '</span><div class="obs">' +
-             esc([p.edad, p.cuidad].filter(Boolean).join(" · ")) + '</div></div></div>';
+             (p.deuda ? '<span class="debe">Debe $' + esc(p.deuda) + '</span> · ' : '') + esc([p.edad, p.cuidad].filter(Boolean).join(" · ")) + '</div></div></div>';
     }).join("") || '<div class="vacio">No se encontró. Pruebe con otra parte del nombre.</div>';
-    if (res.length === 1) elegirPaciente(0);
+    if (res.length === 1 && !busqueda.manual) elegirPaciente(0);
   }, 250);
 }
 function elegirPaciente(i) {
@@ -893,7 +897,7 @@ function buscarDirProgramado() {
       var tels = f.tels.map(function (t) { return t.tel + (t.principal || !t.desc ? "" : " (" + t.desc + ")"); }).join(", ");
       return '<div class="fila" onclick="abrirFicha(' + f.reg + ',' + (f.contacto || 0) + ')"><div class="quien">' + esc(f.nombre) +
         (f.reg > 0 ? '<span class="etiqueta">#' + f.reg + '</span>' : '<span class="etiqueta nuevo">sin expediente</span>') +
-        '<div class="obs">' + esc([tels, f.edad, f.cuidad].filter(Boolean).join(" · ")) + '</div>' +
+        '<div class="obs">' + (f.deuda ? '<span class="debe">Debe $' + esc(f.deuda) + '</span> · ' : '') + esc([tels, f.edad, f.cuidad].filter(Boolean).join(" · ")) + '</div>' +
         (f.notas ? '<div class="obs notas">📝 ' + esc(f.notas) + '</div>' : '') + '</div></div>';
     }).join("") || '<div class="vacio">No se encontró. Pruebe con otra parte del nombre o del número.</div>';
   }, 250);
@@ -906,37 +910,93 @@ function centavos(s) {
   return /^\d*\.?\d{0,2}$/.test(t) && /\d/.test(t) ? Math.round(parseFloat(t) * 100) : 0;
 }
 function dinero(c) { return "$" + (c / 100).toFixed(2); }
+var PRECIO_CONSULTA = "15.00";
 var pagoActual = null;
+// Botón "Recibir pago": pacientes citados ese día, o buscar a cualquiera
+function abrirCobrar() {
+  var citados = [];
+  if (estado.dia) { estado.dia.slots.forEach(function (s) { citados = citados.concat(s.citas); }); citados = citados.concat(estado.dia.fuera, estado.dia.sinHora); }
+  var html = '<h3>Recibir pago</h3><div class="sub">Consulta, abono o pago total de la deuda</div>' +
+    cajaBusqueda(function (p) { abrirPago(p.reg); });
+  if (citados.length) {
+    html += '<label class="campo">Citados el ' + esc(estado.vista.titulo) + ':</label>';
+    citados.forEach(function (c) {
+      var v = c.reg > 0 ? pacienteVista(c.reg) : null;
+      html += '<div class="fila" onclick="abrirPagoCita(' + c.id + ')"><div class="quien">' + esc(c.nombre) + (c.reg > 0 ? '<span class="etiqueta">#' + c.reg + '</span>' : '<span class="etiqueta nuevo">nuevo</span>') +
+              (v && v.deuda ? '<div class="obs"><span class="debe">Debe $' + esc(v.deuda) + '</span></div>' : '') + '</div></div>';
+    });
+  }
+  abrirHoja(html + '<button class="ancho" onclick="cerrarHoja()">Cerrar</button>');
+  busqueda.manual = true;        // no abrir el pago mientras todavía se escribe el nombre
+}
+function abrirPagoCita(id) {
+  var c = buscarCita(id);
+  if (!c) return;
+  if (c.reg > 0 && pacienteVista(c.reg)) abrirPago(c.reg);
+  else ventanaPago({ reg: c.reg > 0 ? c.reg : 0, nombre: c.nombre, deuda: "" });
+}
 function abrirPago(reg) {
   var f = pacienteVista(reg);
-  if (!f || !centavos(f.deuda)) { avisar("Este paciente no debe nada", true); return; }
+  if (!f) { avisar("No está en la lista de pacientes de la tablet", true); return; }
+  ventanaPago(f);
+}
+function consultaCobrada(f) {
+  var hoy = hoyLocal();
+  return pendientes().some(function (p) { return p.tipo === "pagoConsulta" && p.datos.fechaPago.slice(0, 10) === hoy && (f.reg > 0 ? +p.datos.reg === f.reg : p.datos.nombre === f.nombre); });
+}
+function ventanaPago(f) {
   pagoActual = f;
-  abrirHoja('<h3>Recibir pago</h3><div class="sub">' + esc(f.nombre) + ' · #' + f.reg + '<br><b style="font-size:20px">Debe ' + dinero(centavos(f.deuda)) + '</b>' +
-    (f.pagoPend ? '<br>(ya descontado un pago pendiente de llegar a la computadora)' : '') + '</div>' +
-    '<label class="campo">Cantidad recibida $:</label><input id="montoPago" inputmode="decimal" autocomplete="off" oninput="pintarQueda()">' +
-    '<button class="ancho" onclick="document.getElementById(\'montoPago\').value=(centavos(pagoActual.deuda)/100).toFixed(2);pintarQueda()">Pagó todo (' + dinero(centavos(f.deuda)) + ')</button>' +
-    '<div class="sub" id="quedaPago" style="min-height:22px;font-size:17px"></div>' +
+  var debe = centavos(f.deuda), caja = 'inputmode="decimal" autocomplete="off" oninput="pintarQueda()" placeholder="0.00"';
+  abrirHoja('<h3>Recibir pago</h3><div class="sub">' + esc(f.nombre) + (f.reg > 0 ? ' · #' + f.reg : ' · sin expediente') + '</div>' +
+    '<label class="campo">CONSULTA de hoy $:</label><input id="montoCx" ' + caja + '>' +
+    (consultaCobrada(f) ? '<div class="sub debe">La consulta de hoy ya se cobró en esta tablet.</div>' : '<button class="ancho" onclick="ponerMonto(\'montoCx\', PRECIO_CONSULTA)">Consulta completa ($' + PRECIO_CONSULTA + ')</button>') +
+    (debe ? '<label class="campo">DEUDA — <span class="debe">debe ' + dinero(debe) + '</span>' + (f.pagoPend ? ' (ya descontado un pago pendiente)' : '') + '. Abono $:</label><input id="montoPago" ' + caja + '>' +
+            '<button class="ancho" onclick="ponerMonto(\'montoPago\', (centavos(pagoActual.deuda) / 100).toFixed(2))">Pagó toda la deuda (' + dinero(debe) + ')</button>'
+          : '<div class="sub" style="margin-top:12px">' + (f.reg > 0 ? 'No tiene deuda.' : '') + '</div>') +
+    '<div id="quedaPago" style="min-height:46px;font-size:17px;margin:8px 0;white-space:pre-line"></div>' +
     '<label class="campo">Forma de pago:</label><select id="formaPago" style="width:100%;padding:12px;font-size:17px;background:#222;color:#eee;border:1px solid #555;border-radius:8px"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option></select>' +
     '<label class="campo">Quién pagó (si no fue el paciente):</label><input id="personaPago" maxlength="100" autocomplete="off">' +
     '<label class="campo">Nota:</label><input id="notaPago" maxlength="200" autocomplete="off">' +
     '<button class="verde ancho" onclick="guardarPago()">Guardar pago</button><button class="ancho" onclick="cerrarHoja()">Cancelar</button>');
 }
+function ponerMonto(id, v) { document.getElementById(id).value = v; pintarQueda(); }
+function leerCobro() {
+  var cx = document.getElementById("montoCx").value.trim(), de = document.getElementById("montoPago"), f = pagoActual;
+  de = de ? de.value.trim() : "";
+  // el saldo se vuelve a leer: pudo llegar una lista nueva mientras la ventana estaba abierta
+  var v = f.reg > 0 ? pacienteVista(f.reg) : null, r = { cx: centavos(cx), de: centavos(de), debe: centavos(v ? v.deuda : f.deuda), error: "" };
+  if ((cx && !r.cx && !/^0*\.?0*$/.test(cx)) || (de && !r.de && !/^0*\.?0*$/.test(de))) r.error = "Cantidad no válida: escriba, por ejemplo, 10 o 10.50";
+  else if (r.de > r.debe) r.error = "El pago de la deuda es más de lo que debe (" + dinero(r.debe) + ")";
+  return r;
+}
+function textoCobro(r) {
+  var l = [];
+  if (r.cx) l.push("Consulta: " + dinero(r.cx));
+  if (r.de) l.push("Deuda: " + dinero(r.de) + (r.de === r.debe ? " → queda en $0.00 (pago total)" : " → queda debiendo " + dinero(r.debe - r.de) + " (parcial)"));
+  if (r.cx && r.de) l.push("TOTAL recibido: " + dinero(r.cx + r.de));
+  return l.join("\n");
+}
 function pintarQueda() {
-  var m = centavos(document.getElementById("montoPago").value), debe = centavos(pagoActual.deuda), q = document.getElementById("quedaPago");
-  q.textContent = !m ? "" : m > debe ? "Es más de lo que debe" : m === debe ? "Queda en $0.00 (pago total)" : "Queda debiendo " + dinero(debe - m) + " (parcial)";
-  q.style.color = m > debe ? "#ff6b6b" : "#7CFC00";
+  var r = leerCobro(), q = document.getElementById("quedaPago");
+  q.textContent = r.error || textoCobro(r);
+  q.style.color = r.error ? "#ff6b6b" : "#7CFC00";
 }
 function guardarPago() {
-  // el saldo se vuelve a leer: pudo llegar una lista nueva mientras la ventana estaba abierta
-  var f = pacienteVista(pagoActual.reg) || pagoActual, m = centavos(document.getElementById("montoPago").value), debe = centavos(f.deuda);
-  if (!m) { avisar("Escriba la cantidad, por ejemplo 10 o 10.50", true); return; }
-  if (m > debe) { avisar("La cantidad es mayor que lo que debe (" + dinero(debe) + ")", true); return; }
+  var f = pagoActual, r = leerCobro();
+  if (r.error) { avisar(r.error, true); return; }
+  if (!r.cx && !r.de) { avisar("Escriba la cantidad de la consulta o de la deuda", true); return; }
+  if (r.cx && consultaCobrada(f)) { avisar("La consulta de hoy ya se cobró", true); return; }
   var forma = document.getElementById("formaPago").value, n = new Date(), dos = function (x) { return (x < 10 ? "0" : "") + x; };
-  if (!confirm("¿Guardar el pago de " + f.nombre + "?\n\nRecibido: " + dinero(m) + " (" + forma + ")\n" + (m === debe ? "Queda en $0.00 (pago total)" : "Queda debiendo " + dinero(debe - m)))) return;
-  cambio("pago", { reg: f.reg, monto: (m / 100).toFixed(2), saldo: (debe / 100).toFixed(2), forma: forma, persona: document.getElementById("personaPago").value.trim(),
-                   nota: document.getElementById("notaPago").value.trim(),
-                   fechaPago: n.getFullYear() + "-" + dos(n.getMonth() + 1) + "-" + dos(n.getDate()) + " " + dos(n.getHours()) + ":" + dos(n.getMinutes()) },
-         f.nombre, "Pago de " + dinero(m) + " de " + f.nombre);
+  if (!confirm("¿Guardar el pago de " + f.nombre + "?\n\n" + textoCobro(r) + "\nForma: " + forma)) return;
+  var comun = function () {
+    return { reg: f.reg, nombre: f.nombre, forma: forma, persona: document.getElementById("personaPago").value.trim(), nota: document.getElementById("notaPago").value.trim(),
+             fechaPago: n.getFullYear() + "-" + dos(n.getMonth() + 1) + "-" + dos(n.getDate()) + " " + dos(n.getHours()) + ":" + dos(n.getMinutes()) };
+  };
+  var dCx = comun(), dDe = comun();
+  dCx.monto = (r.cx / 100).toFixed(2);
+  dDe.monto = (r.de / 100).toFixed(2); dDe.saldo = (r.debe / 100).toFixed(2);
+  if (r.cx) cambio("pagoConsulta", dCx, f.nombre, "Consulta " + dinero(r.cx) + " de " + f.nombre);
+  if (r.de) cambio("pago", dDe, f.nombre, "Pago de deuda " + dinero(r.de) + " de " + f.nombre);
 }
 
 var fichaActual = null;
@@ -950,8 +1010,8 @@ function abrirFicha(reg, contacto) {
   var html = '<h3>' + esc(f.nombre) + '</h3><div class="sub">' + (f.reg > 0 ? "Expediente #" + f.reg : "Paciente nuevo, sin expediente") +
     [f.edad, f.cuidad].filter(Boolean).map(function (x) { return " · " + esc(x); }).join("") +
     (f.dx ? "<br>Último dx: " + esc(f.dx) : "") + (f.deuda ? "<br>Deuda: $" + esc(f.deuda) : "") + '</div>';
-  if (f.reg > 0 && f.deuda) html += '<button class="verde ancho" onclick="abrirPago(' + f.reg + ')">💵 Recibir pago (debe $' + esc(f.deuda) + ')</button>';
-  else if (f.pagoPend) html += '<div class="sub">Pago pendiente de llegar a la computadora: queda en $0.00</div>';
+  if (f.reg > 0) html += '<button class="verde ancho" onclick="abrirPago(' + f.reg + ')">💵 Recibir pago' + (f.deuda ? ' (debe $' + esc(f.deuda) + ')' : '') + '</button>';
+  if (f.pagoPend && !f.deuda) html += '<div class="sub">Pago pendiente de llegar a la computadora: queda en $0.00</div>';
   html += '<label class="campo">Teléfonos:</label>';
   if (!f.tels.length) html += '<div class="vacio">Sin teléfono</div>';
   f.tels.forEach(function (t, i) {
